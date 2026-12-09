@@ -1,5 +1,8 @@
 import { CountUp } from "@/features/reports/components/count-up";
 import { ReportDocument } from "@/features/reports/components/report-document";
+import { DownloadPdfButton } from "@/features/reports/components/download-pdf-button";
+import { reportFileName } from "@/features/reports/pdf/pdf-format";
+import { DashboardPdf } from "@/features/dashboard/components/dashboard-pdf";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
@@ -38,7 +41,7 @@ import { ApprovalsPanel } from "@/features/dashboard/components/approvals-panel"
 import { RoleDashboards } from "@/features/dashboard/components/role-dashboards";
 import { getBillingOverview } from "@backend/features/billing/billing.service";
 import { BILLING_ENABLED } from "@backend/config/features";
-import { getClinicKpis, getLeadPerformance, getOwnerMonth } from "@backend/features/dashboard/dashboard.service";
+import { getClinicKpis, getDashboardClinicName, getLeadPerformance, getOwnerMonth } from "@backend/features/dashboard/dashboard.service";
 import { getPatientStats } from "@backend/features/patients/patients.service";
 import { getTeamOverview } from "@backend/features/users/team.service";
 import { can, requirePageUser } from "@backend/lib/authorization";
@@ -148,14 +151,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const canTeam = ownerView && can(user, "users.read");
   const canLeadChart = ownerView && can(user, "leads.read");
 
-  const [patientStats, team, photo, kpis, month, billing, leadPerformance] = await Promise.all([
+  const showsKpis = ownerView || can(user, "dashboards.frontdesk");
+  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName] = await Promise.all([
     canPatients ? getPatientStats(user, monthStart) : null,
     canTeam ? getTeamOverview(user) : null,
     getMyPhoto(user),
-    ownerView || can(user, "dashboards.frontdesk") ? getClinicKpis(user, kpiQuery) : null,
+    showsKpis ? getClinicKpis(user, kpiQuery) : null,
     canBilling || (ownerView && !BILLING_ENABLED) ? getOwnerMonth(user) : null,
     canBilling ? getBillingOverview(user) : null,
     canLeadChart ? getLeadPerformance(user, kpiQuery) : null,
+    showsKpis ? getDashboardClinicName(user) : "",
   ]);
   const activeTeam = team?.members.filter((member) => member.status !== "DEACTIVATED") ?? [];
   const displayName = greetingName(user.name);
@@ -169,6 +174,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // The KPI window when there is one, otherwise today: the day the snapshot shows.
   const pdfPeriod = kpis ? { from: kpis.from, to: kpis.to } : { from: isoDate, to: isoDate };
   const pdfDetails = [user.name, ...(kpis ? [`KPIs compared with the ${kpis.days} days before`] : [])];
+  const generatedAt = new Date();
+  const pdf = kpis ? <DashboardPdf owner={ownerView} clinicName={clinicName} preparedFor={user.name} kpis={kpis} leads={leadPerformance} month={month} billing={billing} patients={ownerView ? patientStats : null} generatedAt={generatedAt} /> : undefined;
 
   return (
     <div className="flex flex-col gap-4 max-[720px]:gap-3">
@@ -196,9 +203,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               : ""}
           </p>
         </div>
+        {kpis ? <DownloadPdfButton fileName={reportFileName(clinicName, "Dashboard", pdfPeriod)} /> : null}
       </div>
 
-      <ReportDocument title={pdfTitle} period={pdfPeriod} details={pdfDetails} className="max-[720px]:gap-3">
+      <ReportDocument title={pdfTitle} period={pdfPeriod} details={pdfDetails} generatedAt={generatedAt} pdf={pdf} className="max-[720px]:gap-3">
       {showsFrontDeskRail(user) ? <FrontDeskTips isoDate={isoDate} /> : null}
 
       {kpis ? <ClinicKpisPanel data={kpis} title={ownerView ? "Clinic KPIs · leading indicators" : "Front desk KPIs"} /> : null}

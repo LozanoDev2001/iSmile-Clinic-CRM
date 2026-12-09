@@ -6,7 +6,9 @@ import type { CooCompare, CooFunnel, CooKpi, CooReport } from "@backend/features
 import { reportsHref } from "../report-params";
 import { compactPeso } from "./overview-view";
 import { CountUp } from "./count-up";
-import { monthPeriod, pdfFileName } from "../report-pdf";
+import { monthPeriod } from "../report-pdf";
+import { CooPdf, type CooNote as Note } from "../pdf/coo-pdf";
+import { fullMonth, reportFileName } from "../pdf/pdf-format";
 import { DownloadPdfButton } from "./download-pdf-button";
 import { ReportDocument } from "./report-document";
 import { BILLING_ENABLED } from "@backend/config/features";
@@ -247,12 +249,6 @@ function KpiCard({ k, compareLabel }: { k: CooKpi; compareLabel: string }) {
   );
 }
 
-interface Note {
-  title: string;
-  detail: string;
-  tag: string;
-}
-
 /** Figures that moved the better or the worse way against the comparison month. */
 function notes(r: CooReport) {
   const well: Note[] = [];
@@ -465,7 +461,7 @@ function Training({ t }: { t: CooReport["training"] }) {
 }
 
 /** Monthly COO review from the clinic's records: focus KPI, scorecard against the comparison month, marketing and training. */
-export function CooReportView({ report: r }: { report: CooReport }) {
+export function CooReportView({ report: r, clinicName }: { report: CooReport; clinicName: string }) {
   const compareLabel = monthOnly(r.compareMonth) + (r.compare === "previous_year" ? ` ${r.compareMonth.slice(0, 4)}` : "");
   const { well, improve } = notes(r);
   const period = monthPeriod(r.month);
@@ -473,9 +469,15 @@ export function CooReportView({ report: r }: { report: CooReport }) {
   const focus = r.focus.value === null ? "no leads to measure the booking rate" : `a ${rate(r.focus.value)} booking rate (${count(r.focus.booked)} of ${count(r.focus.leads)} leads)`;
 
   return (
-    <ReportDocument title={COO_TITLE} period={period} details={[`vs ${monthName(r.compareMonth)}`, ...(r.clinicName ? [r.clinicName] : [])]} generatedAt={r.generatedAt}>
+    <ReportDocument
+      title={COO_TITLE}
+      period={period}
+      details={[`vs ${monthName(r.compareMonth)}`, ...(r.clinicName ? [r.clinicName] : [])]}
+      generatedAt={r.generatedAt}
+      pdf={<CooPdf report={r} well={well} improve={improve} clinicName={clinicName} />}
+    >
       <Controls r={r} />
-      <Hero r={r} fileName={pdfFileName(COO_TITLE, period)} />
+      <Hero r={r} fileName={reportFileName(r.clinicName || clinicName, "Monthly COO Report", fullMonth(r.month))} />
       <FocusCard r={r} compareLabel={compareLabel} />
       <Section title={`Scorecard · ${monthName(r.month)} vs ${monthName(r.compareMonth)}`}>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 print:grid-cols-5!">

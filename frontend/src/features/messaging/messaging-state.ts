@@ -1,4 +1,5 @@
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
+import type { ConversationSummary } from "@backend/features/messaging/messaging.types";
 
 export const SECTIONS = ["inbox", "birthdays", "broadcasts", "replies"] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -67,3 +68,61 @@ export const DELIVERY_LABELS: Record<string, string> = {
   sent: "Sent",
   failed: "Not delivered",
 };
+
+/** Waiting-for-a-reply counts per channel plus "all", from the open conversations; the side menu badge counts the same way. */
+export function waitingByChannel(
+  openConversations: Pick<ConversationSummary, "channel" | "needsReply">[],
+): Record<string, number> {
+  const counts: Record<string, number> = { all: 0 };
+  for (const c of openConversations) {
+    if (!c.needsReply) continue;
+    counts.all += 1;
+    counts[c.channel] = (counts[c.channel] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export interface EmptyListCopy {
+  title: string;
+  hint: string;
+  reset?: { href: string; label: string };
+}
+
+const FILTERED_HINT =
+  "There are no conversations matching your current filters.";
+
+/** What an empty conversation list says, and how to widen it; a search is cleared from the search box itself. */
+export function emptyListCopy(
+  state: MessagingState,
+  channelName: string,
+): EmptyListCopy {
+  if (state.q)
+    return {
+      title: "No matching conversations",
+      hint: "Try another name or mobile number.",
+    };
+  const status = state.status === "all" ? "" : `${state.status} `;
+  const filtered = state.status !== "all" || state.who !== "all";
+  if (state.channel !== "all") {
+    return {
+      title: `No ${status}${channelName} conversations`,
+      hint: filtered
+        ? FILTERED_HINT
+        : "Conversations from this channel will appear here.",
+      reset: {
+        href: messagingHref(state, { channel: "all" }),
+        label: "Show all channels",
+      },
+    };
+  }
+  return {
+    title: `No ${status}conversations`,
+    hint: filtered ? FILTERED_HINT : "Conversations will appear here.",
+    reset: filtered
+      ? {
+          href: messagingHref(state, { status: "all", who: "all" }),
+          label: "Show all conversations",
+        }
+      : undefined,
+  };
+}

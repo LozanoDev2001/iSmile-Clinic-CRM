@@ -2,6 +2,7 @@ import "server-only";
 import { addDays, clinicDateOf, clinicInstant, clinicMinutesOf, clinicToday, timeToMinutes } from "@backend/config/clinic";
 import { clinicHours } from "@backend/features/appointments/appointments.service";
 import { round2 } from "@backend/features/billing/billing.calc";
+import { isMiaConnected } from "@backend/features/crwdforce/crwdforce.claude";
 import { PAYMENT_METHODS } from "@backend/features/billing/billing.schema";
 import { openingHoursOn, type OpeningHours } from "@backend/features/settings/settings.types";
 import { assertPermission, type AuthUser } from "@backend/lib/authorization";
@@ -196,6 +197,7 @@ async function miaImpact(clinicId: string, range: DateRange, hours: OpeningHours
     ],
     unavailable: ["Calls answered (no call records yet)", "Appointments booked by Mia (bookings are not tagged by who made them)", "Revenue from Mia bookings"],
     assumption: `Staff hours saved is an estimate: ${MIA_CHAT_MINUTES} minutes for each Mia reply staff sent.`,
+    connected: isMiaConnected(),
   };
 }
 

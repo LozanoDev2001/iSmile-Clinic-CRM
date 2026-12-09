@@ -40,9 +40,9 @@ export interface FrontDeskWeek {
   newLeadsLastWeek: number | null;
 }
 
-export interface MonthLeadPerformance {
-  /** YYYY-MM */
-  month: string;
+export interface DayLeadPerformance {
+  /** Clinic-local YYYY-MM-DD */
+  date: string;
   total: number;
   converted: number;
   terminated: number;
@@ -52,7 +52,10 @@ export interface LeadPerformance {
   /** Clinic-local YYYY-MM-DD, inclusive: the dashboard KPI period. */
   from: string;
   to: string;
-  months: MonthLeadPerformance[];
+  /** True for a custom range, false for a preset "last N days" window. */
+  custom: boolean;
+  /** Every day of the period in order, zero-filled. */
+  days: DayLeadPerformance[];
 }
 
 export interface MonthLeads {

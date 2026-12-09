@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { peso } from "@/features/billing/format";
 import { cn } from "@/lib/utils";
+import { ScrollNav } from "./scroll-nav";
 import type { AnalyticsChartId, AnalyticsPoint, AnalyticsSpan, AnalyticsUnit, Bar, PatientAnalytics } from "@backend/features/reports/reports.types";
 import { reportsHref } from "../report-params";
 import { compactPeso } from "./overview-view";
-import { pdfFileName } from "../report-pdf";
+import { AnalyticsPdf } from "../pdf/analytics-pdf";
+import { reportFileName } from "../pdf/pdf-format";
 import { DownloadPdfButton } from "./download-pdf-button";
 import { ReportDocument } from "./report-document";
 import { BILLING_ENABLED } from "@backend/config/features";
@@ -166,7 +168,7 @@ function Rows({ rows, color, base }: { rows: Bar[]; color: string; base: number 
 }
 
 /** Patient analytics: one chart at a time over a rolling span, from the same leads and patient records as the dashboard. */
-export function AnalyticsView({ report: r }: { report: PatientAnalytics }) {
+export function AnalyticsView({ report: r, clinicName }: { report: PatientAnalytics; clinicName: string }) {
   const params = { tab: "analytics", span: r.span, chart: r.chart, ...(r.span === "custom" ? r.range : {}) };
   const title = CHARTS.find(([id]) => id === r.chart)?.[1] ?? "";
   const text = chartText(r);
@@ -175,14 +177,19 @@ export function AnalyticsView({ report: r }: { report: PatientAnalytics }) {
   const rangeText = `${dayMonth.format(asDate(r.range.from))} – ${dayMonthYear.format(asDate(r.range.to))} · ${days} day${days === 1 ? "" : "s"} · ${count(r.leads)} lead${r.leads === 1 ? "" : "s"} in range`;
 
   return (
-    <ReportDocument title={`Patient analytics · ${title}`} period={r.range} details={[SPANS.find(([s]) => s === r.span)?.[1] ?? r.span, `${count(r.leads)} leads in range`]}>
+    <ReportDocument
+      title={`Patient analytics · ${title}`}
+      period={r.range}
+      details={[SPANS.find(([s]) => s === r.span)?.[1] ?? r.span, `${count(r.leads)} leads in range`]}
+      pdf={<AnalyticsPdf report={r} text={{ ...text, title, color }} clinicName={clinicName} generatedAt={new Date()} />}
+    >
       <section className={cn(card, "gap-4")}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
             <h2 className="text-lg font-medium text-[#0E2A47]">Patient analytics</h2>
             <p className="text-[13px] text-[#5E6B7E]">Trends and breakdowns from the same leads and patient records. For day-to-day KPIs use the Overview.</p>
           </div>
-          <DownloadPdfButton fileName={pdfFileName(`Patient analytics ${title}`, r.range)} />
+          <DownloadPdfButton fileName={reportFileName(clinicName, `Analytics ${title}`, r.range)} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <nav aria-label="Range" className="flex rounded-full bg-[#F1F4F8] p-1 print:hidden">
@@ -213,7 +220,7 @@ export function AnalyticsView({ report: r }: { report: PatientAnalytics }) {
         </div>
       </section>
 
-      <nav aria-label="Charts" className="flex flex-wrap gap-2 print:hidden">
+      <ScrollNav label="Charts" className="gap-2 sm:flex-wrap print:hidden">
         {CHARTS.map(([id, label]) => (
           <Link
             key={id}
@@ -227,7 +234,7 @@ export function AnalyticsView({ report: r }: { report: PatientAnalytics }) {
             {label}
           </Link>
         ))}
-      </nav>
+      </ScrollNav>
 
       <section aria-labelledby="analytics-chart" className={card}>
         <div className="flex flex-wrap items-end justify-between gap-3">

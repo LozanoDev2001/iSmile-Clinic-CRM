@@ -49,6 +49,12 @@ function salesRows(invoices: InvoiceRow[], key: (i: InvoiceRow) => string): Sale
   return [...rows.values()].sort((a, b) => b.billed - a.billed);
 }
 
+/** The signed-in user's clinic name, for report headers. */
+export async function getReportClinicName(user: AuthUser): Promise<string> {
+  assertPermission(user, "reports.read");
+  return reportsRepository.clinicName(user.clinicId);
+}
+
 export async function getSalesReport(user: AuthUser, rawQuery: unknown): Promise<SalesReport> {
   assertPermission(user, "reports.read");
   if (!BILLING_ENABLED) throw Errors.notFound("report");

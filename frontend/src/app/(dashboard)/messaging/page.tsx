@@ -16,6 +16,7 @@ import {
   SECTION_LABELS,
   messagingHref,
   parseMessagingState,
+  waitingByChannel,
   type MessagingSearchParams,
 } from "@/features/messaging/messaging-state";
 import { cn } from "@/lib/utils";
@@ -57,24 +58,28 @@ export default async function MessagingPage({
   // An open conversation is its own screen below xl, with a back bar in place of the header and tabs.
   let opened = false;
   if (state.section === "inbox") {
-    const [conversations, savedReplies, staff, conversation] =
-      await Promise.all([
-        listConversations(user, {
-          channel: state.channel,
-          status: state.status,
-          who: state.who,
-          search: state.q,
-        }),
-        getSavedReplies(user),
-        getMessagingStaff(user),
-        state.c
-          ? getConversation(user, state.c).catch((e) =>
-              isAppError(e) && e.code === "NOT_FOUND"
-                ? null
-                : Promise.reject(e),
-            )
-          : null,
-      ]);
+    const [
+      conversations,
+      openConversations,
+      savedReplies,
+      staff,
+      conversation,
+    ] = await Promise.all([
+      listConversations(user, {
+        channel: state.channel,
+        status: state.status,
+        who: state.who,
+        search: state.q,
+      }),
+      listConversations(user, { status: "open" }),
+      getSavedReplies(user),
+      getMessagingStaff(user),
+      state.c
+        ? getConversation(user, state.c).catch((e) =>
+            isAppError(e) && e.code === "NOT_FOUND" ? null : Promise.reject(e),
+          )
+        : null,
+    ]);
     const miaDraft =
       conversation && can(user, "crwdforce.read")
         ? ((await pendingDrafts(user, [conversation.id]))[conversation.id] ??
@@ -88,6 +93,7 @@ export default async function MessagingPage({
       <InboxView
         state={state}
         conversations={conversations}
+        waiting={waitingByChannel(openConversations)}
         conversation={conversation}
         savedReplies={savedReplies}
         staff={staff}

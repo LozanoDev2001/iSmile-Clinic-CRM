@@ -56,7 +56,7 @@ export default async function DashboardLayout({
         outfit.className,
         "app-bg flex min-h-dvh gap-4 p-3 text-[#0E2A47] sm:p-3.5",
         // A page marked data-fills-viewport fits the window and scrolls inside itself instead of the page growing.
-        "inbox:has-[[data-fills-viewport]]:h-dvh inbox:has-[[data-fills-viewport]]:overflow-hidden",
+        "inbox:has-[[data-fills-viewport]]:h-dvh inbox:has-[[data-fills-viewport]]:overflow-hidden workspace:has-[[data-fills-viewport=workspace]]:h-dvh workspace:has-[[data-fills-viewport=workspace]]:overflow-hidden",
       )}
     >
       {user.idleSignOut ? (
@@ -74,7 +74,7 @@ export default async function DashboardLayout({
           ...(showsFrontDeskRail(user) ? ["/dashboard"] : []),
         ]}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-4 px-0 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-1 md:pb-6 has-[[data-hides-phone-nav]]:pb-[calc(24px+env(safe-area-inset-bottom))] inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:pb-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-4 px-0 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-1 md:pb-6 has-[[data-hides-phone-nav]]:pb-[calc(24px+env(safe-area-inset-bottom))] inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:pb-0 workspace:has-[[data-fills-viewport=workspace]]:min-h-0 workspace:has-[[data-fills-viewport=workspace]]:pb-0">
         <TopBar
           userName={user.name}
           roleLabel={roleLabel}
@@ -83,7 +83,7 @@ export default async function DashboardLayout({
             can(user, "crwdforce.read") ? miaStatus().connected : null
           }
         />
-        <main className="min-w-0 inbox:has-[[data-fills-viewport]]:flex inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:flex-1 inbox:has-[[data-fills-viewport]]:flex-col">
+        <main className="min-w-0 inbox:has-[[data-fills-viewport]]:flex inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:flex-1 inbox:has-[[data-fills-viewport]]:flex-col workspace:has-[[data-fills-viewport=workspace]]:flex workspace:has-[[data-fills-viewport=workspace]]:min-h-0 workspace:has-[[data-fills-viewport=workspace]]:flex-1 workspace:has-[[data-fills-viewport=workspace]]:flex-col">
           {children}
         </main>
       </div>

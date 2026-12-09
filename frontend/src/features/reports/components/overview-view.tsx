@@ -78,13 +78,15 @@ function KpiCard({ k }: { k: OverviewKpi }) {
   const valueClass = "text-[24px] leading-tight font-normal text-[#0E2A47] tabular-nums";
   const value = k.value === null ? <span className={valueClass}>—</span> : <CountUp value={k.value} kind={k.format} className={valueClass} />;
   return (
-    <div className="report-card flex min-w-0 flex-col gap-1 rounded-[20px] bg-gradient-to-b from-white to-[#FAFCFF] px-4 py-3.5 print:py-2.5 shadow-[0_1px_2px_rgba(14,42,71,0.04)]">
+    <div className="report-card relative flex min-w-0 flex-col gap-1 rounded-[20px] bg-gradient-to-b from-white to-[#FAFCFF] px-3.5 py-3 sm:px-4 sm:py-3.5 print:py-2.5 shadow-[0_1px_2px_rgba(14,42,71,0.04)]">
       <div className="flex items-center gap-2">
-        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#EDF3FC] text-[#1D5296]">
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#EDF3FC] text-[#1D5296] max-sm:hidden">
           <Icon className="size-3.5" aria-hidden />
         </span>
-        <span className="min-w-0 grow truncate text-xs font-semibold text-[#5E6B7E]">{k.label}</span>
-        <InfoTip label={`About ${k.label}`}>{k.definition}</InfoTip>
+        <span className="min-w-0 grow text-xs font-semibold text-[#5E6B7E] max-sm:line-clamp-2 sm:truncate">{k.label}</span>
+        <InfoTip label={`About ${k.label}`} fitParent>
+          {k.definition}
+        </InfoTip>
       </div>
       {k.href ? (
         <Link href={k.href} className="self-start rounded-md outline-none hover:text-[#1D5296] focus-visible:ring-2 focus-visible:ring-[#1D5296]/40" aria-label={`${k.label}: open details`}>
@@ -358,8 +360,8 @@ export function OverviewReportView({ report: r }: { report: OverviewReport }) {
     <div className="flex flex-col gap-4">
       <div
         className={cn(
-          "grid gap-4 sm:grid-cols-2",
-          BILLING_ENABLED ? "xl:grid-cols-4 print:grid-cols-4!" : "sm:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5 xl:[&>*:last-child:nth-child(odd)]:col-span-1 print:grid-cols-5!",
+          "grid grid-cols-2 gap-3 sm:gap-4",
+          BILLING_ENABLED ? "xl:grid-cols-4 print:grid-cols-4!" : "[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-5 xl:[&>*:last-child:nth-child(odd)]:col-span-1 print:grid-cols-5!",
         )}
       >
         {r.kpis.map((k) => (

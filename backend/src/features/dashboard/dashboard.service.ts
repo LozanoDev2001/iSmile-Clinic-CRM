@@ -7,6 +7,7 @@ import { clinicHours, getOpenSlots, listAppointments } from "@backend/features/a
 import { canBillingTab } from "@backend/features/billing/billing.access";
 import { listConversations } from "@backend/features/messaging/messaging.service";
 import { openingHoursOn } from "@backend/features/settings/settings.types";
+import { settingsRepository } from "@backend/features/settings/settings.repository";
 import type { Prisma } from "@backend/generated/prisma/client";
 import { round2 } from "@backend/features/billing/billing.calc";
 import { billingReportsRepository } from "@backend/features/billing/reports/billing-reports.repository";
@@ -16,7 +17,7 @@ import { assertPermission, can, recordScope, type AuthUser } from "@backend/lib/
 import { Errors } from "@backend/lib/errors/app-error";
 import { MAX_CUSTOM_KPI_DAYS, kpiQuerySchema, scheduleQuerySchema } from "./dashboard.schema";
 import { dashboardRepository } from "./dashboard.repository";
-import type { ClinicKpi, ClinicKpis, LeadPerformance, MonthLeadPerformance, DentistMonths, DentistSchedule, DentistToday, FrontDeskFollowUps, FrontDeskMoney, FrontDeskWeek, DentistProduction, MonthDaily, MonthLeads, MonthMoney, NavBadges, NewBooking, OwnerMonth, SourceCount } from "./dashboard.types";
+import type { ClinicKpi, ClinicKpis, DayLeadPerformance, LeadPerformance, DentistMonths, DentistSchedule, DentistToday, FrontDeskFollowUps, FrontDeskMoney, FrontDeskWeek, DentistProduction, MonthDaily, MonthLeads, MonthMoney, NavBadges, NewBooking, OwnerMonth, SourceCount } from "./dashboard.types";
 
 /** Lead activities that mean someone reached out to the lead. */
 const CONTACT_ACTIVITIES = ["retry", "follow_up", "book_consult", "plan_sent", "won", "lost"] as const;
@@ -40,6 +41,9 @@ const DAYS_PER_WEEK = 7;
 const DAYS_TO_MONDAY = 6;
 
 const MS_PER_DAY = 86_400_000;
+// clinicDateOf gives YYYY-MM-DD: its first 7 characters are the month, all 10 the day.
+const MONTH_KEY_LENGTH = 7;
+const DAY_KEY_LENGTH = 10;
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / MS_PER_DAY);
 
 const rate = (part: number, whole: number) => (whole ? round2((part / whole) * PERCENT) : null);
@@ -162,6 +166,13 @@ export async function getClinicKpis(user: AuthUser, rawQuery: unknown): Promise<
     windowFigures(user.clinicId, clinicInstant(addDays(first, -days)), clinicInstant(first)),
   ]);
   return { days, custom, from: first, to: last, kpis: toKpis(now, before) };
+}
+
+/** The clinic's name for the dashboard PDF, to the same roles that see the dashboard KPIs. */
+export async function getDashboardClinicName(user: AuthUser): Promise<string> {
+  if (!can(user, "dashboards.owner") && !can(user, "dashboards.frontdesk")) throw Errors.forbidden();
+  const clinic = await settingsRepository.findClinicSettings(user.clinicId);
+  return clinic?.name ?? "";
 }
 
 /** One database-side SUM per month; no invoice rows are loaded. */
@@ -383,35 +394,35 @@ export async function getFrontDeskFollowUps(user: AuthUser, now = new Date()): P
   return { items: items.slice(0, FOLLOW_UPS_SHOWN), total: items.length, overdue: items.filter((i) => i.overdue).length };
 }
 
-/** Counts dates per clinic-local month (YYYY-MM); nulls are skipped. */
-function tally(dates: (Date | null)[]) {
+/** Counts dates per clinic-local month (YYYY-MM), or per day (YYYY-MM-DD) with keyLength 10; nulls are skipped. */
+function tally(dates: (Date | null)[], keyLength = MONTH_KEY_LENGTH) {
   const counts = new Map<string, number>();
   for (const d of dates) {
     if (!d) continue;
-    const key = clinicDateOf(d).slice(0, 7);
+    const key = clinicDateOf(d).slice(0, keyLength);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
 }
 
-/** Leads created, won (became patients) and terminated per clinic month of the dashboard period, each counted on the date it happened. */
+/** Leads created, won (became patients) and terminated per clinic day of the dashboard period, each counted on the date it happened. */
 export async function getLeadPerformance(user: AuthUser, rawQuery: unknown): Promise<LeadPerformance> {
   assertPermission(user, "dashboards.owner");
   assertPermission(user, "leads.read");
-  const { first: from, last: to } = kpiWindow(rawQuery);
+  const { custom, first: from, last: to } = kpiWindow(rawQuery);
   const start = clinicInstant(from);
   const end = clinicInstant(addDays(to, 1));
   const rows = await dashboardRepository.leadOutcomes(user.clinicId, start, end);
   const within = (d: Date | null): d is Date => d !== null && d >= start && d < end;
   const closedAs = (status: string) => rows.filter((r) => r.status === status && within(r.closedAt)).map((r) => r.closedAt);
-  const created = tally(rows.filter((r) => within(r.createdAt)).map((r) => r.createdAt));
-  const converted = tally(closedAs("won"));
-  const terminated = tally(closedAs("lost"));
-  const months: MonthLeadPerformance[] = [];
-  for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = addMonths(m, 1)) {
-    months.push({ month: m, total: created.get(m) ?? 0, converted: converted.get(m) ?? 0, terminated: terminated.get(m) ?? 0 });
+  const created = tally(rows.filter((r) => within(r.createdAt)).map((r) => r.createdAt), DAY_KEY_LENGTH);
+  const converted = tally(closedAs("won"), DAY_KEY_LENGTH);
+  const terminated = tally(closedAs("lost"), DAY_KEY_LENGTH);
+  const days: DayLeadPerformance[] = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    days.push({ date, total: created.get(date) ?? 0, converted: converted.get(date) ?? 0, terminated: terminated.get(date) ?? 0 });
   }
-  return { from, to, months };
+  return { from, to, custom, days };
 }
 
 /** Leads created and leads won per clinic month, over the same months as the revenue trend. */

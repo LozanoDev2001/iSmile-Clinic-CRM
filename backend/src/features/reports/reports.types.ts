@@ -63,6 +63,8 @@ export interface MiaImpact {
   /** Figures the CRM has no records for yet, named so nobody mistakes a blank for zero. */
   unavailable: string[];
   assumption: string;
+  /** Whether Mia is connected now; the figures are historical either way. */
+  connected: boolean;
 }
 
 export interface SourceRow {

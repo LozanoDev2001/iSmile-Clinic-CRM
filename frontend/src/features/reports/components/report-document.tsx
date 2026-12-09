@@ -11,12 +11,22 @@ interface ReportDocumentProps {
   /** When the figures were read; defaults to when the page was rendered. */
   generatedAt?: Date;
   className?: string;
+  /** A dedicated print layout; when given, it is printed instead of the on-screen content. */
+  pdf?: ReactNode;
   children: ReactNode;
 }
 
-/** The printable report: the tab's own content plus a compact header that only appears in the PDF. */
-export function ReportDocument({ title, period, details = [], generatedAt, className, children }: ReportDocumentProps) {
+/** The printable report: the tab's own content plus a compact header that only appears in the PDF, or a dedicated print layout. */
+export function ReportDocument({ title, period, details = [], generatedAt, className, pdf, children }: ReportDocumentProps) {
   const meta = [periodText(period), ...details].join(" · ");
+  if (pdf) {
+    return (
+      <div className="report-print">
+        <div className={cn("flex flex-col gap-4 print:hidden", className)}>{children}</div>
+        {pdf}
+      </div>
+    );
+  }
   return (
     <div className={cn("report-print flex flex-col gap-4", className)}>
       <header className="hidden items-center gap-3 border-b border-[#E3E7ED] pb-2 print:flex">

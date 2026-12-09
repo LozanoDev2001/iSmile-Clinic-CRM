@@ -45,7 +45,7 @@ export function ReportFilterBar({ filters, options }: { filters: ReportFilters; 
   const extra = [filters.dentist, filters.service, filters.source, filters.method].filter(Boolean).length + (filters.compare === "previous_year" ? 1 : 0);
 
   return (
-    <details className="group relative print:hidden">
+    <details className="group relative ml-auto print:hidden">
       <summary
         className={cn(
           "flex h-10 cursor-pointer list-none items-center gap-2 rounded-full border border-[#D5DCE5] bg-white px-4 text-[13px] font-medium text-[#0E2A47] hover:bg-[#F4F6F9] [&::-webkit-details-marker]:hidden",

@@ -357,12 +357,12 @@ describe("kpiWindow", () => {
 });
 
 describe("getLeadPerformance", () => {
-  it("counts created, won and terminated leads in the clinic month each happened, without double counting", async () => {
-    const from = "2026-01-01";
-    const to = "2026-02-28";
-    // 00:30 Manila on 1 Feb is still 31 Jan in UTC: it must count in February.
+  it("counts created, won and terminated leads on the clinic day each happened, without double counting", async () => {
+    const from = "2026-01-31";
+    const to = "2026-02-02";
+    // 00:30 Manila on 1 Feb is still 31 Jan in UTC: it must count on 1 February.
     const earlyFeb = clinicInstant("2026-02-01", 30);
-    const jan = clinicInstant("2026-01-20", 600);
+    const jan = clinicInstant("2026-01-31", 600);
     const beforeRange = clinicInstant("2025-12-20", 600);
     mocks.repo.leadOutcomes.mockResolvedValue([
       { createdAt: jan, closedAt: earlyFeb, status: "won" },
@@ -371,26 +371,28 @@ describe("getLeadPerformance", () => {
       { createdAt: jan, closedAt: jan, status: "won" },
     ]);
     const result = await getLeadPerformance(owner, { from, to });
-    expect(mocks.repo.leadOutcomes).toHaveBeenCalledWith(owner.clinicId, clinicInstant(from), clinicInstant("2026-03-01"));
+    expect(mocks.repo.leadOutcomes).toHaveBeenCalledWith(owner.clinicId, clinicInstant(from), clinicInstant("2026-02-03"));
     expect(result).toEqual({
       from,
       to,
-      months: [
-        { month: "2026-01", total: 2, converted: 1, terminated: 1 },
-        { month: "2026-02", total: 1, converted: 1, terminated: 0 },
+      custom: true,
+      days: [
+        { date: "2026-01-31", total: 2, converted: 1, terminated: 1 },
+        { date: "2026-02-01", total: 1, converted: 1, terminated: 0 },
+        { date: "2026-02-02", total: 0, converted: 0, terminated: 0 },
       ],
     });
   });
 
-  it("follows the dashboard period and lists each month it touches, even with no leads", async () => {
+  it("lists every day of the dashboard period in order, zero-filled, even with no leads", async () => {
     mocks.repo.leadOutcomes.mockResolvedValue([]);
     const result = await getLeadPerformance(owner, { days: "90" });
     const today = clinicToday();
-    expect(result.to).toBe(today);
-    expect(result.from).toBe(addDays(today, -89));
-    expect(result.months[0].month).toBe(result.from.slice(0, 7));
-    expect(result.months[result.months.length - 1].month).toBe(today.slice(0, 7));
-    expect(result.months.every((m) => m.total === 0 && m.converted === 0 && m.terminated === 0)).toBe(true);
+    expect(result.custom).toBe(false);
+    expect(result.days).toHaveLength(90);
+    expect(result.days[0].date).toBe(addDays(today, -89));
+    expect(result.days[result.days.length - 1].date).toBe(today);
+    expect(result.days.every((d) => d.total === 0 && d.converted === 0 && d.terminated === 0)).toBe(true);
   });
 
   it("is only for owner dashboards with lead access", async () => {

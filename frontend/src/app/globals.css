@@ -7,6 +7,8 @@
 @custom-variant desk (@media (min-width: 64rem) and (min-height: 821px));
 /* Screens big enough for a page marked data-fills-viewport (the crwdForce inbox) to fit the window instead of scrolling. */
 @custom-variant inbox (@media (min-width: 85rem) and (min-height: 800px));
+/* Desktops and laptops (down to 600px tall) for a page marked data-fills-viewport="workspace" (Contacts). */
+@custom-variant workspace (@media (min-width: 64rem) and (min-height: 600px));
 
 @theme inline {
   --color-background: var(--background);
@@ -51,6 +53,22 @@
   --radius-2xl: 1rem;
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Analytics report screens (Leads › Monthly report): text-report-navy, bg-report-head, border-report-border… */
+@theme {
+  --color-report-navy: #102d49;
+  --color-report-blue: #245da8;
+  --color-report-blue-2: #3979bc;
+  --color-report-blue-3: #5e95d0;
+  --color-report-light-blue: #86b1dc;
+  --color-report-orange: #ffaa24;
+  --color-report-muted: #64748b;
+  --color-report-faint: #94a3b8;
+  --color-report-border: #e2e8f0;
+  --color-report-head: #f0f4f8;
+  --color-report-positive: #249a68;
+  --color-report-negative: #c94b4b;
 }
 
 :root {
@@ -271,6 +289,35 @@
   }
 }
 
+/* A thin scrollbar for list and detail panels that scroll inside themselves. */
+@utility scroll-panel {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-button {
+    display: none;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background-color: #b8c7d8;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: #829ab5;
+  }
+  /* Chrome ignores the ::-webkit rules once these are set, so they are only for other browsers. */
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-width: thin;
+    scrollbar-color: #b8c7d8 transparent;
+  }
+}
+
 /* App shell glass theme, ported from iSmile-CRM-Demo-Offline-rev3.html. */
 @utility app-bg {
   background:
@@ -349,6 +396,7 @@
     size: A4 landscape;
     margin: 6mm 6mm 9mm;
     @bottom-right {
+      margin-right: 16mm;
       content: "Page " counter(page) " of " counter(pages);
       font-size: 8pt;
       color: #5e6b7e;
@@ -430,6 +478,132 @@
   }
 }
 
+/* Report PDF design tokens: one place for the colours every PDF component and page rule uses. */
+:root {
+  --pdf-navy: #102d49;
+  --pdf-blue: #245da8;
+  --pdf-orange: #ffaa24;
+  --pdf-text: #172b40;
+  --pdf-muted: #64748b;
+  --pdf-tint: #f5f7fa;
+  --pdf-border: #e2e8f0;
+  --pdf-track: #edf1f6;
+  --pdf-row: #eef1f5;
+  --pdf-positive: #249a68;
+  --pdf-negative: #c94b4b;
+  --pdf-warning: #d99b24;
+  --pdf-warning-tint: #fbf0dc;
+  --pdf-warning-text: #7a5208;
+  --pdf-light-blue: #9dc0ee;
+  --pdf-teal: #2a9db5;
+  --pdf-comparison: #b8c2cf;
+  --pdf-cover-bg: #10365e;
+  --pdf-cover-highlight: #327dcf;
+  --pdf-cover-secondary: #154579;
+  --pdf-cover-line: #80b9f2;
+  --pdf-cover-eyebrow: #c5ddf8;
+  --pdf-cover-text: #d0e1f5;
+  --pdf-cover-meta: #b7d3f2;
+}
+
+/* Report PDFs: a full-bleed cover, then A4 portrait pages with a running header, footer and "Page X of Y". */
+@media print {
+  @page pdf-cover {
+    size: A4 portrait;
+    margin: 0;
+    @bottom-right {
+      content: none;
+    }
+  }
+  @page pdf-body {
+    size: A4 portrait;
+    margin: 18mm 0;
+    @top-left {
+      margin-left: 16mm;
+      content: var(--pdf-clinic);
+      font: 600 8pt var(--font-sans), sans-serif;
+      color: var(--pdf-navy);
+      vertical-align: bottom;
+      padding-bottom: 2.5mm;
+      margin-bottom: 5mm;
+      border-bottom: 0.5pt solid var(--pdf-border);
+    }
+    @top-right {
+      content: var(--pdf-report);
+      margin-right: 16mm;
+      font: 500 8pt var(--font-sans), sans-serif;
+      color: var(--pdf-muted);
+      vertical-align: bottom;
+      padding-bottom: 2.5mm;
+      margin-bottom: 5mm;
+      border-bottom: 0.5pt solid var(--pdf-border);
+    }
+    @bottom-left {
+      margin-left: 16mm;
+      content: var(--pdf-clinic) " · Confidential business report · Powered by crwdForce";
+      font: 8pt var(--font-sans), sans-serif;
+      color: var(--pdf-muted);
+      vertical-align: top;
+      padding-top: 2.5mm;
+      margin-top: 5mm;
+      border-top: 0.5pt solid var(--pdf-border);
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font: 8pt var(--font-sans), sans-serif;
+      color: var(--pdf-muted);
+      vertical-align: top;
+      padding-top: 2.5mm;
+      margin-top: 5mm;
+      border-top: 0.5pt solid var(--pdf-border);
+    }
+  }
+  .pdf-doc {
+    page: pdf-body;
+    padding: 0 16mm;
+    color: var(--pdf-text);
+    font-family: var(--font-sans), sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Pages have no side margin so the cover can bleed; body content is inset by the .pdf-doc padding instead. */
+  .pdf-cover {
+    page: pdf-cover;
+    margin: 0 -16mm;
+    width: 210mm;
+    height: 297mm;
+    break-after: page;
+  }
+  .pdf-section + .pdf-section {
+    break-before: page;
+  }
+  .pdf-keep,
+  .pdf-doc tr {
+    break-inside: avoid;
+  }
+  .pdf-heading,
+  .pdf-section > header {
+    break-after: avoid;
+  }
+  .pdf-doc .pdf-table th {
+    padding: 5pt 8pt;
+    background: var(--pdf-tint);
+    border-bottom: 0.75pt solid var(--pdf-border);
+    font-size: 8.5pt;
+    font-weight: 600;
+    color: var(--pdf-muted);
+  }
+  .pdf-doc .pdf-table td {
+    padding: 5pt 8pt;
+    border-bottom: 0.5pt solid var(--pdf-row);
+    vertical-align: top;
+  }
+  .pdf-doc .pdf-table tfoot td {
+    border-top: 0.75pt solid var(--pdf-navy);
+    border-bottom: 0;
+    font-weight: 600;
+  }
+}
+
 /* Reports: figures animate in when a period or filter change brings new data. */
 .report-rise { transform-origin: bottom; animation: report-rise 650ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transition: height 500ms cubic-bezier(0.2, 0.7, 0.2, 1), background-color 300ms; }
 .report-grow { transform-origin: left; animation: report-grow 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transition: width 500ms cubic-bezier(0.2, 0.7, 0.2, 1); }
@@ -450,6 +624,20 @@
 @keyframes report-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @media (prefers-reduced-motion: reduce) {
   .report-rise, .report-grow, .report-fade, .report-enter, .report-stagger > *, .report-reveal { animation: none; transition: none; }
+}
+
+/* Bottom sheets: slide up on open, down on close (data-closing); the page behind keeps its scroll position but cannot scroll. */
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+@keyframes sheet-backdrop-in { from { opacity: 0; } }
+@keyframes sheet-backdrop-out { to { opacity: 0; } }
+.sheet-dialog { animation: sheet-up 260ms cubic-bezier(0.2, 0.7, 0.2, 1); transition: transform 200ms ease-out; }
+.sheet-dialog::backdrop { animation: sheet-backdrop-in 220ms ease-out; }
+.sheet-dialog[data-closing] { animation: sheet-down 220ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.sheet-dialog[data-closing]::backdrop { animation: sheet-backdrop-out 220ms ease-in forwards; }
+html:has(.sheet-dialog[open]) { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-dialog, .sheet-dialog::backdrop, .sheet-dialog[data-closing], .sheet-dialog[data-closing]::backdrop { animation: none; transition: none; }
 }
 
 /* Single-screen list/detail pages: the detail slides in from the right, the list slides back from the left. */

@@ -8,66 +8,104 @@ import { CHANNEL_LABELS, labelOf } from "@/features/patients/format";
 import type { ConversationDetail, ConversationSummary, SavedReply } from "@backend/features/messaging/messaging.types";
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
 import type { NamedRef } from "@backend/features/patients/patients.types";
-import { DELIVERY_LABELS, messagingHref, type MessagingState } from "../messaging-state";
+import { DELIVERY_LABELS, emptyListCopy, messagingHref, type MessagingState } from "../messaging-state";
+import { ChannelIcon } from "./channel-icon";
+import { ChannelSelect, type ChannelOption } from "./channel-select";
 import { Composer, type MiaAssist } from "./composer";
 import { AssignSelect, MarkSentButton, StatusButton } from "./conversation-actions";
 
 const KIND_LABELS: Record<string, string> = { birthday: "Birthday greeting", broadcast: "Broadcast" };
-const chip = (on: boolean) => cn("inline-flex h-[30px] items-center rounded-full border px-[11px] text-xs font-medium", on ? "border-[#0E2A47] bg-[#0E2A47] text-white" : "border-[#E3E7ED] bg-[#EEF1F5] text-[#46566B]");
 const channelLabel = (c: string) => labelOf(CHANNEL_LABELS, c) ?? c;
+const STATUS_TABS = [
+  ["open", "Open"],
+  ["done", "Done"],
+  ["all", "All"],
+] as const;
+const tab = (on: boolean) =>
+  cn(
+    "-mb-px grid h-11 flex-1 place-items-center border-b-2 text-sm font-medium outline-none focus-visible:rounded-t-md focus-visible:bg-[#F4F6F9]",
+    on ? "border-[#0E2A47] text-[#0E2A47]" : "border-transparent text-[#5E6B7E] hover:text-[#0E2A47]",
+  );
 
-function ConversationList({ state, conversations }: { state: MessagingState; conversations: ConversationSummary[] }) {
+interface ConversationListProps {
+  state: MessagingState;
+  conversations: ConversationSummary[];
+  waiting: Record<string, number>;
+  /** An open conversation that the current filters leave out of the list. */
+  openElsewhere: boolean;
+}
+
+function ConversationList({ state, conversations, waiting, openElsewhere }: ConversationListProps) {
+  const channels: ChannelOption[] = ["all", ...MESSAGE_CHANNELS].map((c) => ({
+    value: c,
+    label: c === "all" ? "All channels" : channelLabel(c),
+    href: messagingHref(state, { channel: c }),
+    waiting: waiting[c] ?? 0,
+  }));
+  const empty = conversations.length === 0 ? emptyListCopy(state, channelLabel(state.channel)) : null;
+
   return (
-    <section aria-label="Conversations" className="glass-card flex min-w-0 flex-col gap-3 rounded-[24px] p-4 xl:min-h-0 xl:flex-1">
-      <SearchBox id="conversation-search" label="Search conversations" placeholder="Search name or mobile" />
-      <nav aria-label="Platforms" className="flex flex-wrap gap-1.5">
-        {["all", ...MESSAGE_CHANNELS].map((c) => (
-          <Link key={c} href={messagingHref(state, { channel: c, c: undefined })} aria-current={state.channel === c ? "page" : undefined} className={chip(state.channel === c)}>
-            {c === "all" ? "All apps" : channelLabel(c)}
+    <section aria-label="Conversations" className="glass-card flex min-w-0 flex-col rounded-[24px] p-4 xl:min-h-0 xl:flex-1">
+      <div className="flex shrink-0 flex-col gap-2.5">
+        <SearchBox id="conversation-search" label="Search conversations" placeholder="Search name or mobile" clearable />
+        <ChannelSelect value={state.channel} options={channels} />
+        <nav aria-label="Conversation status" className="flex border-b border-[#E3E7ED]">
+          {STATUS_TABS.map(([s, l]) => (
+            <Link key={s} href={messagingHref(state, { status: s })} scroll={false} aria-current={state.status === s ? "page" : undefined} className={tab(state.status === s)}>
+              {l}
+            </Link>
+          ))}
+          {/* Mine narrows by assignee on top of the status, so it toggles on its own. */}
+          <span aria-hidden className="my-3 w-px bg-[#E3E7ED]" />
+          <Link href={messagingHref(state, { who: state.who === "me" ? "all" : "me" })} scroll={false} aria-current={state.who === "me" ? "page" : undefined} className={tab(state.who === "me")}>
+            Mine
           </Link>
-        ))}
-      </nav>
-      <nav aria-label="Conversation status" className="flex flex-wrap gap-1.5">
-        {(
-          [
-            ["open", "Open"],
-            ["done", "Done"],
-            ["all", "All"],
-          ] as const
-        ).map(([s, l]) => (
-          <Link key={s} href={messagingHref(state, { status: s, c: undefined })} aria-current={state.status === s ? "page" : undefined} className={chip(state.status === s)}>
-            {l}
-          </Link>
-        ))}
-        <Link href={messagingHref(state, { who: state.who === "me" ? "all" : "me", c: undefined })} aria-current={state.who === "me" ? "page" : undefined} className={chip(state.who === "me")}>
-          Mine
-        </Link>
-      </nav>
-      {/* Below xl the page itself scrolls, so the list's position can be restored on return. */}
-      <ul className="-mx-1 flex flex-col gap-0.5 px-1 xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
+        </nav>
+      </div>
+      {openElsewhere ? <p className="mt-2 shrink-0 rounded-[12px] bg-[#F4F6F9] px-3 py-2 text-xs text-[#5E6B7E]">The open conversation isn&apos;t in this list.</p> : null}
+      {/* Below xl the page itself scrolls, so the list's position can be restored on return; a new filter starts the list at the top. */}
+      <ul key={`${state.channel}|${state.status}|${state.who}|${state.q ?? ""}`} className="-mx-1 mt-2 flex flex-col gap-0.5 px-1 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain">
         {conversations.map((c) => (
           <li key={c.id}>
             <Link
               href={messagingHref(state, { c: c.id })}
               data-detail-link
               aria-current={c.id === state.c ? "page" : undefined}
-              className={cn("flex min-h-14 items-start gap-3 rounded-[18px] border p-2.5 focus-visible:outline-2 focus-visible:outline-[#1D5296] active:bg-[#EAF0F7]", c.id === state.c ? "border-[#BCD3F2] bg-[#E4EEFB]" : "border-transparent hover:bg-[#F4F6F9]")}
+              className={cn("flex min-h-14 items-center gap-3 rounded-[16px] border p-2.5 focus-visible:outline-2 focus-visible:outline-[#1D5296] active:bg-[#EAF0F7]", c.id === state.c ? "border-[#BCD3F2] bg-[#E5EEF9]" : "border-transparent hover:bg-[#F4F6F9]")}
             >
-              <Avatar name={c.contact.name} letters={2} />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="flex items-center gap-2">
-                  <span className={cn("truncate text-[15px]", c.needsReply && "font-semibold")}>{c.contact.name}</span>
-                  {c.needsReply ? <span className="size-2 shrink-0 rounded-full bg-[#F39A1E]" aria-label="Waiting for a reply" /> : null}
+              <span className="relative shrink-0">
+                <Avatar name={c.contact.name} letters={2} />
+                <span className="absolute -right-1 -bottom-1 grid size-[18px] place-items-center rounded-full bg-white shadow-[0_0_0_1.5px_#fff,0_0_0_2.5px_#DCE3EC]">
+                  <ChannelIcon channel={c.channel} className="size-3" />
                 </span>
-                <span className="truncate text-xs text-[#5E6B7E]">
-                  {channelLabel(c.channel)} · {c.lastMessage ? `${c.lastMessage.direction === "out" ? "You: " : ""}${c.lastMessage.body ?? ""}` : "No messages"}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <span title={c.contact.name} className={cn("truncate text-[15px] text-[#0E2A47]", c.needsReply ? "font-semibold" : "font-medium")}>
+                    {c.contact.name}
+                  </span>
+                  <span className="sr-only">on {channelLabel(c.channel)}</span>
+                  {c.needsReply ? <span className="ml-auto size-2 shrink-0 rounded-full bg-[#F39A1E]" role="img" aria-label="Waiting for a reply" /> : null}
+                </span>
+                <span className={cn("truncate text-[13px]", c.needsReply ? "text-[#3B4A5E]" : "text-[#5E6B7E]")}>
+                  {c.lastMessage ? `${c.lastMessage.direction === "out" ? "You: " : ""}${c.lastMessage.body ?? ""}` : "No messages"}
                 </span>
               </span>
             </Link>
           </li>
         ))}
       </ul>
-      {conversations.length === 0 ? <p className="py-6 text-center text-sm text-[#5E6B7E]">No conversations here.</p> : null}
+      {empty ? (
+        <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
+          <p className="text-sm font-medium text-[#0E2A47]">{empty.title}</p>
+          <p className="text-[13px] text-[#5E6B7E]">{empty.hint}</p>
+          {empty.reset ? (
+            <Link href={empty.reset.href} scroll={false} className="mt-2 inline-flex h-11 items-center rounded-full px-4 text-sm font-medium text-[#1D5296] hover:bg-[#F4F6F9]">
+              {empty.reset.label}
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -157,6 +195,7 @@ function ContextPanel({ conversation: c, staff, canSend, canBook }: { conversati
 interface InboxViewProps {
   state: MessagingState;
   conversations: ConversationSummary[];
+  waiting: Record<string, number>;
   conversation: ConversationDetail | null;
   savedReplies: SavedReply[];
   staff: NamedRef[];
@@ -165,13 +204,13 @@ interface InboxViewProps {
   mia: MiaAssist | null;
 }
 
-export function InboxView({ state, conversations, conversation, savedReplies, staff, canSend, canBook, mia }: InboxViewProps) {
+export function InboxView({ state, conversations, waiting, conversation, savedReplies, staff, canSend, canBook, mia }: InboxViewProps) {
   return (
     // Wide screens: the inbox fills the window below the tabs, and each panel scrolls on its own.
     // Below xl the list and an open conversation are separate screens, as on Patients.
     <div className="grid gap-4 xl:h-[calc(100dvh-15.5rem)] xl:min-h-[420px] xl:grid-cols-[320px_minmax(0,1fr)_260px]">
       <ListScreen singleScreen="(width < 80rem)" returnClass="max-xl:screen-in-left" className={cn("xl:flex xl:min-h-0 xl:flex-col", conversation && "max-xl:hidden")}>
-        <ConversationList state={state} conversations={conversations} />
+        <ConversationList state={state} conversations={conversations} waiting={waiting} openElsewhere={!!conversation && !conversations.some((c) => c.id === conversation.id)} />
       </ListScreen>
       {conversation ? (
         <>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { methodLabel, peso } from "@/features/billing/format";
 import { cn } from "@/lib/utils";
+import { ScrollNav } from "./scroll-nav";
 import type { Bar, SalesReport, SalesRow } from "@backend/features/reports/reports.types";
 import { reportsHref } from "../report-params";
 import { CountUp } from "./count-up";
@@ -30,9 +31,9 @@ export interface Kpi {
 
 export function KpiCard({ k, i }: { k: Kpi; i: number }) {
   return (
-    <div className="report-card report-fade flex min-w-0 flex-col gap-1 rounded-[20px] bg-gradient-to-b from-white to-[#FAFCFF] px-4 py-3.5 shadow-[0_1px_2px_rgba(14,42,71,0.04)]" style={{ animationDelay: `${i * STAGGER_MS}ms` }}>
+    <div className="report-card report-fade flex min-w-0 flex-col gap-1 rounded-[20px] bg-gradient-to-b from-white to-[#FAFCFF] px-3.5 py-3 sm:px-4 sm:py-3.5 shadow-[0_1px_2px_rgba(14,42,71,0.04)]" style={{ animationDelay: `${i * STAGGER_MS}ms` }}>
       <span className="text-xs font-medium text-[#46566B]">{k.label}</span>
-      <CountUp value={k.value} kind={k.peso ? "peso" : "count"} className={cn("text-[22px] leading-tight tabular-nums", k.tone ?? "text-[#0E2A47]")} />
+      <CountUp value={k.value} kind={k.peso ? "peso" : "count"} className={cn("text-lg sm:text-[22px] leading-tight tabular-nums", k.tone ?? "text-[#0E2A47]")} />
       <span className="text-[11px] text-[#5E6B7E]">{k.sub}</span>
     </div>
   );
@@ -78,7 +79,7 @@ const methodRows = (bars: Bar[]) => bars.map((b) => ({ label: methodLabel(b.labe
 export function MonthNav({ tab, month, thisMonth }: { tab: string; month: string; thisMonth: string }) {
   const months = Array.from({ length: MONTHS_SHOWN }, (_, i) => shift(thisMonth, i + 1 - MONTHS_SHOWN));
   return (
-    <nav aria-label="Month" className="flex rounded-full bg-white p-1 shadow-[0_1px_2px_rgba(14,42,71,0.06)]">
+    <ScrollNav label="Month" className="rounded-full bg-white p-1 shadow-[0_1px_2px_rgba(14,42,71,0.06)]">
       {months.map((m) => (
         <Link
           key={m}
@@ -90,7 +91,7 @@ export function MonthNav({ tab, month, thisMonth }: { tab: string; month: string
           {m === thisMonth ? " · to date" : ""}
         </Link>
       ))}
-    </nav>
+    </ScrollNav>
   );
 }
 

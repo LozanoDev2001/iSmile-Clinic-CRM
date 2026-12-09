@@ -1,6 +1,8 @@
 import { cn } from "@/lib/utils";
 import type { ServicesReport } from "@backend/features/reports/reports.types";
-import { monthPeriod, pdfFileName } from "../report-pdf";
+import { monthPeriod } from "../report-pdf";
+import { fullMonth, reportFileName } from "../pdf/pdf-format";
+import { ServicesPdf } from "../pdf/services-pdf";
 import { DownloadPdfButton } from "./download-pdf-button";
 import { ReportDocument } from "./report-document";
 import { AmountTable, KpiCard, MonthNav, type Kpi } from "./sales-view";
@@ -14,7 +16,7 @@ const th = "py-2 text-[11px] font-medium tracking-[0.06em] text-[#5E6B7E] upperc
 const hoursText = (minutes: number) => `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 
 /** Monthly revenue and bookings by service, category and dentist; revenue is after discounts and without VAT, from issued invoices. Bookings only while billing is off. */
-export function ServicesView({ report: r, thisMonth }: { report: ServicesReport; thisMonth: string }) {
+export function ServicesView({ report: r, thisMonth, clinicName }: { report: ServicesReport; thisMonth: string; clinicName: string }) {
   const period = monthPeriod(r.month);
   const toDate = r.month === thisMonth;
   const hmoShare = r.payerMix[0];
@@ -34,13 +36,18 @@ export function ServicesView({ report: r, thisMonth }: { report: ServicesReport;
   const revenueRows = (rows: ServicesReport["byService"]) => rows.map((x) => ({ label: x.label, invoices: x.count, amount: x.revenue }));
 
   return (
-    <ReportDocument title={SERVICES_TITLE} period={period} details={[toDate ? "Month to date" : "Closed month"]}>
+    <ReportDocument
+      title={SERVICES_TITLE}
+      period={period}
+      details={[toDate ? "Month to date" : "Closed month"]}
+      pdf={<ServicesPdf report={r} toDate={toDate} clinicName={clinicName} generatedAt={new Date()} />}
+    >
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <MonthNav tab="services" month={r.month} thisMonth={thisMonth} />
         <span className="text-xs text-[#5E6B7E]">{BILLING_ENABLED ? "Revenue from issued invoices · bookings from the calendar" : "Bookings from the calendar"}</span>
-        <DownloadPdfButton fileName={pdfFileName(SERVICES_TITLE, period)} className="ml-auto" />
+        <DownloadPdfButton fileName={reportFileName(clinicName, "Services", fullMonth(r.month))} className="ml-auto" />
       </div>
-      <div className={cn("grid gap-3 sm:grid-cols-2", BILLING_ENABLED && "lg:grid-cols-5 print:grid-cols-5!")}>
+      <div className={cn("grid grid-cols-2 gap-3", BILLING_ENABLED && "lg:grid-cols-5 print:grid-cols-5!")}>
         {kpis.map((k, i) => (
           <KpiCard key={k.label} k={k} i={i} />
         ))}

@@ -1,13 +1,29 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
 import { Sparkles } from "lucide-react";
 import { getConsultantAdviceAction } from "@backend/features/reports/consultant.controller";
 import type { ConsultantAdvice } from "@backend/features/reports/reports.types";
 
+type AdviceState = [ConsultantAdvice | null, (advice: ConsultantAdvice) => void];
+
+const AdviceContext = createContext<AdviceState | null>(null);
+
+/** Holds Mia's latest recommendations so the printed report can include them. */
+export function AdviceProvider({ children }: { children: ReactNode }) {
+  const state = useState<ConsultantAdvice | null>(null);
+  return <AdviceContext value={state}>{children}</AdviceContext>;
+}
+
+export function useAdvice(): AdviceState {
+  const state = useContext(AdviceContext);
+  if (!state) throw new Error("useAdvice must be used inside AdviceProvider");
+  return state;
+}
+
 /** Mia writes next steps on request, so a Claude call is only made when someone asks. */
 export function MiaAdvice({ query, connected }: { query: Record<string, string | undefined>; connected: boolean }) {
-  const [advice, setAdvice] = useState<ConsultantAdvice | null>(null);
+  const [advice, setAdvice] = useAdvice();
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -43,9 +59,7 @@ export function MiaAdvice({ query, connected }: { query: Record<string, string |
         ) : (
           <p className="text-sm text-[#5E6B7E]">Mia had no recommendations for this period.</p>
         )
-      ) : (
-        <p className="hidden text-sm text-[#5E6B7E] print:block">No recommendations were requested for this period.</p>
-      )}
+      ) : null}
       {error ? (
         <p role="alert" className="rounded-xl bg-[#FDECEA] px-3 py-2 text-sm text-[#A1301F]">
           {error}

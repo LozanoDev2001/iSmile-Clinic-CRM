@@ -3,8 +3,9 @@ import { peso } from "@/features/billing/format";
 import { cn } from "@/lib/utils";
 import type { ConsultantMetric, ConsultantReport, ConsultantSpan } from "@backend/features/reports/reports.types";
 import { reportsHref } from "../report-params";
-import { MiaAdvice } from "./mia-advice";
-import { pdfFileName } from "../report-pdf";
+import { AdviceProvider, MiaAdvice } from "./mia-advice";
+import { ConsultantPdf } from "../pdf/consultant-pdf";
+import { reportFileName } from "../pdf/pdf-format";
 import { DownloadPdfButton } from "./download-pdf-button";
 import { ReportDocument } from "./report-document";
 
@@ -78,13 +79,19 @@ function MoveList({ title, items, dot, empty }: { title: string; items: Consulta
 }
 
 /** crwdForce consultant: Mia's review of the period against the same number of days before it. */
-export function ConsultantView({ report: r }: { report: ConsultantReport }) {
+export function ConsultantView({ report: r, clinicName }: { report: ConsultantReport; clinicName: string }) {
   const days = daysOf(r.range);
   const query = { span: r.span, ...(r.span === "custom" ? r.range : {}) };
   const rangeText = `${dayMonth.format(asDate(r.range.from))} – ${dayMonthYear.format(asDate(r.range.to))} · ${days} day${days === 1 ? "" : "s"} · compared with the ${days} days before`;
 
   return (
-    <ReportDocument title={CONSULTANT_TITLE} period={r.range} details={[`Compared with the ${days} days before`]}>
+    <AdviceProvider>
+    <ReportDocument
+      title={CONSULTANT_TITLE}
+      period={r.range}
+      details={[`Compared with the ${days} days before`]}
+      pdf={<ConsultantPdf report={r} summary={summary(r)} clinicName={clinicName} generatedAt={new Date()} />}
+    >
       <section className={cn(card, "gap-4")}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -96,7 +103,7 @@ export function ConsultantView({ report: r }: { report: ConsultantReport }) {
               <p className="text-xs text-[#5E6B7E]">Mia&apos;s review of patient intake, conversion and the front desk · {rangeText}</p>
             </div>
           </div>
-          <DownloadPdfButton fileName={pdfFileName(CONSULTANT_TITLE, r.range)} />
+          <DownloadPdfButton fileName={reportFileName(clinicName, "crwdForce Consultant", r.range)} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <nav aria-label="Range" className="flex rounded-full bg-[#F1F4F8] p-1 print:hidden">
@@ -136,12 +143,13 @@ export function ConsultantView({ report: r }: { report: ConsultantReport }) {
           <h2 className="text-[15px] font-semibold text-[#0E2A47]">Recommended actions</h2>
           <p className="text-xs text-[#5E6B7E]">Written by Mia from the figures above when you ask</p>
         </div>
-        <MiaAdvice key={JSON.stringify(query)} query={query} connected={r.miaConnected} />
+        <MiaAdvice query={query} connected={r.miaConnected} />
       </section>
 
       <p className="text-[11px] text-[#5E6B7E]">
         Figures from the clinic&apos;s own records for this period. Mia explains the numbers and suggests next steps; decisions stay with the team.
       </p>
     </ReportDocument>
+    </AdviceProvider>
   );
 }
