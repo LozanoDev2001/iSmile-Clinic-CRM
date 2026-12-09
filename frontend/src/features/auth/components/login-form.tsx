@@ -9,6 +9,7 @@ import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { useActionForm } from "@/hooks/use-action-form";
+import { cn } from "@/lib/utils";
 import { loginAction } from "@backend/features/auth/auth.controller";
 import type { DemoAccount } from "@backend/features/auth/demo-accounts.service";
 import { loginSchema } from "@backend/features/auth/login.schema";
@@ -134,7 +135,7 @@ export function LoginForm({ callbackUrl, demo }: LoginFormProps) {
           {demoOpen ? (
             <div id="demo-accounts" className="mt-2">
               <p className="text-xs text-[#4a5f7a]">
-                Password: <span className="font-semibold text-[#0f2a4a]">{demo.password}</span> · tap an
+                Password for all: <span className="font-semibold text-[#0f2a4a]">{demo.password}</span> · tap an
                 account to fill it in
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
@@ -143,10 +144,14 @@ export function LoginForm({ callbackUrl, demo }: LoginFormProps) {
                     key={account.email}
                     type="button"
                     onClick={() => fillDemo(account.email)}
-                    title={account.email}
-                    className="rounded-lg border border-[#d5dfea] bg-white px-3 py-1.5 text-xs text-[#1d3557] transition-colors hover:border-[#1f6fd1] hover:text-[#1f6fd1] focus-visible:ring-2 focus-visible:ring-[#2f80ed]/50 focus-visible:outline-none"
+                    title={account.note ? `${account.email} · ${account.note}, cannot sign in` : account.email}
+                    className={cn(
+                      "rounded-lg border border-[#d5dfea] bg-white px-3 py-1.5 text-xs transition-colors hover:border-[#1f6fd1] hover:text-[#1f6fd1] focus-visible:ring-2 focus-visible:ring-[#2f80ed]/50 focus-visible:outline-none",
+                      account.note ? "text-[#8a97a8]" : "text-[#1d3557]",
+                    )}
                   >
                     {account.label}
+                    {account.note ? ` · ${account.note}` : ""}
                   </button>
                 ))}
               </div>

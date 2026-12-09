@@ -34,6 +34,8 @@ export interface InvoiceSummary {
 
 export interface InvoiceLine {
   description: string;
+  /** "vat", "exempt" (SC/PWD) or "non_vat". */
+  taxType: string;
   qty: number;
   unitPrice: number;
   amount: number;
@@ -81,11 +83,45 @@ export interface CheckoutService extends NamedRef {
   hmoCoverable: boolean;
 }
 
+export interface CheckoutVisit {
+  id: string;
+  startsAt: Date;
+  dentistId: string | null;
+  /** Every service booked on the visit, in order. */
+  serviceIds: string[];
+}
+
+export interface CheckoutPatient extends PatientRef {
+  payer: NamedRef | null;
+  scPwdId: string | null;
+  age: number | null;
+  /** Completed visits not yet invoiced, newest first. */
+  visits: CheckoutVisit[];
+}
+
 export interface CheckoutContext {
-  patient: PatientRef & { payer: NamedRef | null; scPwdId: string | null; age: number | null };
-  appointment: { id: string; startsAt: Date; dentistName: string | null; serviceId: string | null } | null;
+  patient: CheckoutPatient | null;
+  appointment: CheckoutVisit | null;
   services: CheckoutService[];
+  dentists: NamedRef[];
   vatRegistered: boolean;
+  /** The number the next invoice will most likely get; another desk issuing first can take it. */
+  nextNumber: string;
+  patientCount: number;
+}
+
+export interface InvoiceListItem extends InvoiceSummary {
+  loaNo: string | null;
+}
+
+export interface InvoiceList {
+  items: InvoiceListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<InvoiceFilter, number>;
+  /** First and last SI- numbers, and whether every number in between was issued. */
+  series: { first: string; last: string; noGaps: boolean } | null;
 }
 
 export interface PaymentRow extends InvoicePayment {
@@ -101,6 +137,8 @@ export interface PendingVoid extends VoidRequest {
 export interface BillingOverview {
   collectedToday: number;
   collectedThisMonth: number;
+  /** Collected over the same days of last month, for the month-to-date comparison. */
+  collectedLastMonthToDate: number;
   unpaidBalance: number;
   hmoPending: number;
   unpaid: InvoiceSummary[];

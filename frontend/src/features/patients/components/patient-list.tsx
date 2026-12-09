@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { Avatar } from "@/components/shared/avatar";
 import { CLINIC_TIME_ZONE } from "@/config/clinic";
 import { cn } from "@/lib/utils";
@@ -6,13 +7,14 @@ import { PATIENT_FILTERS } from "@backend/features/patients/patient.schema";
 import type { PatientFilter, PatientListResult } from "@backend/features/patients/patients.types";
 import { KID_MAX_AGE, ageFrom, daysToBirthday } from "../format";
 import { SearchBox } from "@/components/shared/search-box";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 const BIRTHDAY_SOON_DAYS = 30;
 
 
 function filterLabel(filter: PatientFilter) {
   if (filter === "birthdays") return `Birthdays in ${new Intl.DateTimeFormat("en-PH", { month: "long", timeZone: CLINIC_TIME_ZONE }).format(new Date())}`;
-  return { all: "All", kids: "Kids", seniors: "Seniors & PWD" }[filter];
+  return { all: "All", kids: "Kids", seniors: BILLING_ENABLED ? "Seniors & PWD" : "Seniors" }[filter];
 }
 
 export interface PatientListQuery {
@@ -66,7 +68,8 @@ export function PatientList({ result, counts, query, selectedId }: PatientListPr
         ))}
       </nav>
 
-      <ul className="-mx-1 flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto px-1">
+      {/* Below lg the page itself scrolls, so the list's position can be restored on return. */}
+      <ul className="-mx-1 flex flex-col gap-0.5 px-1 lg:max-h-[70vh] lg:overflow-y-auto">
         {result.items.map((p) => {
           const age = ageFrom(p.dob);
           const tag = birthdayTag(p.dob);
@@ -75,20 +78,22 @@ export function PatientList({ result, counts, query, selectedId }: PatientListPr
             <li key={p.id}>
               <Link
                 href={patientsHref(`/patients/${p.id}`, query)}
+                data-detail-link
                 aria-current={selected ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-[18px] border p-2.5",
-                  selected ? "border-[#BCD3F2] bg-[#E4EEFB]" : "border-transparent hover:bg-[#F4F6F9]",
+                  "flex min-h-14 items-center gap-3 rounded-[18px] border border-transparent p-2.5 hover:bg-[#F4F6F9] focus-visible:outline-2 focus-visible:outline-[#1D5296] active:bg-[#EAF0F7]",
+                  selected && "lg:border-[#BCD3F2] lg:bg-[#E4EEFB]",
                 )}
               >
                 <Avatar name={p.fullName} letters={2} />
-                <span className="flex min-w-0 flex-col">
+                <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[15px]">{p.fullName}</span>
                   <span className="truncate text-xs text-[#5E6B7E]">
                     {[p.patientNo, age !== null ? `${age} yrs` : null, age !== null && age <= KID_MAX_AGE ? "Kid" : null].filter(Boolean).join(" · ")}
                   </span>
                   {tag ? <span className="mt-0.5 self-start rounded-full bg-[#FDE3BD] px-2 text-[11px] text-[#7A4300]">Birthday {tag}</span> : null}
                 </span>
+                <ChevronRight className="size-5 shrink-0 text-[#9AA6B6] lg:hidden" aria-hidden />
               </Link>
             </li>
           );

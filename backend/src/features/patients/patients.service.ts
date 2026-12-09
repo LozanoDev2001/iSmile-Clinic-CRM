@@ -1,16 +1,23 @@
 import "server-only";
 import { clinicToday } from "@backend/config/clinic";
+import { BILLING_ENABLED } from "@backend/config/features";
 import { Prisma } from "@backend/generated/prisma/client";
 import { assertPermission, can, recordScope, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import { PATIENT_FILTERS, listPatientsQuerySchema, patientClinicalSchema, patientIdSchema, patientInputSchema } from "./patient.schema";
+import { chartForPatient } from "@backend/features/dental-chart/dental-chart.service";
+import { reportedHealthFrom } from "@backend/features/assessments/assessment.service";
+import { searchTreatmentPage, treatmentCategoryTabs } from "@backend/features/catalog/catalog.service";
+import type { TreatmentPage } from "@backend/features/catalog/catalog.types";
+import { addRequestedTreatments, listEligibleDentists } from "@backend/features/care-team/care-team.service";
 import { patientsRepository, toDateString } from "./patients.repository";
 import type {
   PatientClinicalData,
   PatientClinicalInput,
   PatientData,
+  PatientFields,
   PatientDetail,
   PatientFile,
   PatientFilter,
@@ -18,7 +25,6 @@ import type {
   PatientInput,
   PatientListResult,
   PatientStats,
-  ToothCondition,
 } from "./patients.types";
 
 /**
@@ -69,15 +75,6 @@ async function auditMedicalView(user: AuthUser, patientId: string, clinicId: str
   await audit({ action: AUDIT_ACTIONS.PATIENT_MEDICAL_VIEWED, resourceType: "patient", resourceId: patientId, actorId: user.id, clinicId });
 }
 
-/** Tooth conditions from charted treatment items: done work wins, planned work shows until it is done. */
-function chartFrom(items: { toothCode: string | null; encounterId: string | null; service: { name: string } }[]) {
-  const chart: Record<string, ToothCondition> = {};
-  const doneCondition = (name: string): ToothCondition => (/extraction/i.test(name) ? "extracted" : /crown/i.test(name) ? "crown" : "treated");
-  for (const item of items) if (item.toothCode && item.encounterId) chart[item.toothCode] = doneCondition(item.service.name);
-  for (const item of items) if (item.toothCode && !item.encounterId && !chart[item.toothCode]) chart[item.toothCode] = "planned";
-  return chart;
-}
-
 export async function getPatientFile(user: AuthUser, rawId: unknown): Promise<PatientFile> {
   assertPermission(user, "patients.read");
   const id = patientIdSchema.parse(rawId);
@@ -87,7 +84,7 @@ export async function getPatientFile(user: AuthUser, rawId: unknown): Promise<Pa
   const row = await patientsRepository.findFile(recordScope(user), id, includeMedical, new Date());
   if (!row) throw Errors.notFound("patient");
   if (includeMedical) await auditMedicalView(user, row.id, row.clinicId);
-  const [encounters, chartItems] = includeTreatments ? await patientsRepository.treatmentHistory(row.id) : [null, null];
+  const [encounters, chart] = includeTreatments ? await Promise.all([patientsRepository.treatmentHistory(row.id), chartForPatient(row.id)]) : [null, null];
 
   const guardian = row.patientGuardians[0];
   return {
@@ -108,13 +105,19 @@ export async function getPatientFile(user: AuthUser, rawId: unknown): Promise<Pa
     createdAt: row.createdAt,
     primaryDentistId: row.primaryDentistId,
     primaryDentist: row.primaryDentist && { id: row.primaryDentist.id, name: row.primaryDentist.fullName },
-    payer: row.payer,
-    hmoMemberNo: row.hmoMemberNo,
-    scPwdId: row.scPwdId,
-    emergencyContact: guardian ? { name: guardian.guardianContact.fullName, phone: guardian.guardianContact.phone, relationship: guardian.relationship } : null,
+    // HMO and Senior/PWD details are billing data, hidden while billing is off.
+    payer: BILLING_ENABLED ? row.payer : null,
+    hmoMemberNo: BILLING_ENABLED ? row.hmoMemberNo : null,
+    scPwdId: BILLING_ENABLED ? row.scPwdId : null,
+    emergencyContact: guardian
+      ? { name: guardian.guardianContact.fullName, phone: guardian.guardianContact.phone, relationship: guardian.relationship, landline: guardian.landline, landlineNa: guardian.landlineNa }
+      : null,
     upcoming: row.appointments.map((a) => ({ id: a.id, startsAt: a.startsAt, status: a.status, serviceName: a.service?.name ?? null, dentistName: a.dentist?.fullName ?? null })),
+    interestedIn: row.leads[0]
+      ? { treatments: row.leads[0].services.map((s) => s.service), won: row.leads[0].status === "won", closedAt: row.leads[0].closedAt }
+      : null,
     clinical: includeMedical
-      ? { allergies: row.medicalAlerts ?? null, medicalConditions: row.medicalConditions ?? null, medications: row.medications ?? null }
+      ? { allergies: row.medicalAlerts ?? null, medicalConditions: row.medicalConditions ?? null, medications: row.medications ?? null, reported: row.assessment ? reportedHealthFrom(row.assessment.answers) : null }
       : null,
     visits:
       encounters
@@ -123,16 +126,27 @@ export async function getPatientFile(user: AuthUser, rawId: unknown): Promise<Pa
             occurredAt: e.occurredAt,
             dentistName: e.dentist?.fullName ?? null,
             procedures: e.treatmentItems.map((t) => (t.toothCode ? `${t.service.name}, tooth ${t.toothCode}` : t.service.name)),
+            notes: e.appointment?.visitNotes.map((n) => n.body) ?? [],
           }))
         : null,
-    chart: chartItems ? chartFrom(chartItems) : null,
+    chart,
   };
 }
 
 export async function getPatientFormOptions(user: AuthUser): Promise<PatientFormOptions> {
   assertPermission(user, "patients.read");
-  const [dentists, hmos] = await patientsRepository.formOptions(user.clinicId);
-  return { dentists: dentists.map((d) => ({ id: d.id, name: d.fullName })), hmos };
+  const [dentists, hmos, serviceCategories] = await Promise.all([
+    listEligibleDentists(user),
+    BILLING_ENABLED ? patientsRepository.hmos(user.clinicId) : [],
+    treatmentCategoryTabs(user.clinicId),
+  ]);
+  return { dentists, hmos, serviceCategories };
+}
+
+/** The service picker on the patient form; anyone who can add or edit patients may search the price list. */
+export async function searchPatientServices(user: AuthUser, query: unknown): Promise<TreatmentPage> {
+  if (!can(user, "patients.create")) assertPermission(user, "patients.update");
+  return searchTreatmentPage(user.clinicId, query);
 }
 
 /** Parses clinical input when given; only roles with `patients.medical.update` may send it. */
@@ -142,18 +156,25 @@ function parseClinical(user: AuthUser, clinical: Partial<PatientClinicalInput> |
   return patientClinicalSchema.parse(clinical);
 }
 
-/** Checks references and applies the dentist rule: scoped users can only file patients under themselves. */
-async function prepareData(user: AuthUser, input: PatientInput, tx: TransactionClient): Promise<PatientData> {
-  const data = patientInputSchema.parse(input);
-  const { assigneeId } = recordScope(user);
-  if (assigneeId) data.primaryDentistId = assigneeId;
-  if (data.primaryDentistId && !(await patientsRepository.isClinicDentist(user.clinicId, data.primaryDentistId, tx))) {
-    throw Errors.validation({ primaryDentistId: ["Choose a dentist from the list"] });
-  }
-  if (data.payerId && !(await patientsRepository.isClinicHmo(user.clinicId, data.payerId, tx))) {
+/**
+ * Checks references. The primary dentist and requested treatments are only read when registering; scoped dentists
+ * file new patients under themselves and can only take on treatments themselves.
+ */
+async function prepareData(user: AuthUser, input: PatientInput, tx: TransactionClient, registering: boolean): Promise<{ fields: PatientFields; treatments: PatientData["treatments"] }> {
+  const { treatments, ...fields } = patientInputSchema.parse(input);
+  if (fields.payerId && !(await patientsRepository.isClinicHmo(user.clinicId, fields.payerId, tx))) {
     throw Errors.validation({ payerId: ["Choose an HMO from the list"] });
   }
-  return data;
+  if (!registering) return { fields: { ...fields, primaryDentistId: null }, treatments: [] };
+  const { assigneeId } = recordScope(user);
+  if (assigneeId) {
+    fields.primaryDentistId = assigneeId;
+    if (treatments.some((t) => t.dentistId && t.dentistId !== assigneeId)) throw Errors.forbidden("You can only assign services to yourself.");
+  }
+  if (fields.primaryDentistId && !(await patientsRepository.isClinicDentist(user.clinicId, fields.primaryDentistId, tx))) {
+    throw Errors.validation({ primaryDentistId: ["Choose a dentist from the list"] });
+  }
+  return { fields, treatments };
 }
 
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -164,9 +185,10 @@ export async function createPatient(user: AuthUser, input: PatientInput, clinica
 
   const attempt = () =>
     prisma.$transaction(async (tx) => {
-      const data = await prepareData(user, input, tx);
+      const { fields, treatments } = await prepareData(user, input, tx, true);
       const patientNo = `P-${String((await patientsRepository.maxPatientNumber(user.clinicId, tx)) + 1).padStart(4, "0")}`;
-      const created = await patientsRepository.create(user.clinicId, patientNo, data, clinical, tx);
+      const created = await patientsRepository.create(user.clinicId, patientNo, fields, clinical, tx);
+      await addRequestedTreatments(user, created.id, treatments, tx);
       await audit(
         { action: AUDIT_ACTIONS.PATIENT_CREATED, resourceType: "patient", resourceId: created.id, actorId: user.id, clinicId: user.clinicId, metadata: { patientNo } },
         tx,
@@ -191,8 +213,8 @@ export async function updatePatient(user: AuthUser, rawId: unknown, input: Patie
   await prisma.$transaction(async (tx) => {
     const existing = await patientsRepository.exists(recordScope(user), id, tx);
     if (!existing) throw Errors.notFound("patient");
-    const data = await prepareData(user, input, tx);
-    await patientsRepository.update(user.clinicId, existing, data, clinical, tx);
+    const { fields } = await prepareData(user, input, tx, false);
+    await patientsRepository.update(user.clinicId, existing, fields, clinical, tx);
     const entry = { resourceType: "patient", resourceId: id, actorId: user.id, clinicId: user.clinicId };
     await audit({ ...entry, action: AUDIT_ACTIONS.PATIENT_UPDATED }, tx);
     if (clinical) await audit({ ...entry, action: AUDIT_ACTIONS.PATIENT_MEDICAL_UPDATED }, tx);

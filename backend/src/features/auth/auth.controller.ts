@@ -6,6 +6,7 @@
  * the services (which validate it), and translate the outcome into an
  * ActionResult / redirect. No business rules or database access here.
  */
+import { revalidatePath } from "next/cache";
 import { AuthError, CredentialsSignin } from "next-auth";
 import { safeCallbackUrl } from "@backend/config/security";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
@@ -16,12 +17,13 @@ import { ERROR_CODES } from "@backend/lib/errors/error-codes";
 import { logger } from "@backend/lib/logging/logger";
 import { getRequestContext } from "@backend/lib/request-context";
 import { loginSchema } from "./login.schema";
-import { changePassword, recordLogout, revokeAllSessions, updateProfile } from "./auth.service";
+import { changePassword, recordLogout, revokeAllSessions, updateProfile, updateProfilePhoto } from "./auth.service";
 import type {
   ChangePasswordInput,
   ForgotPasswordInput,
   LoginInput,
   ProfileDto,
+  ProfilePhotoInput,
   ResetPasswordInput,
   UpdateProfileInput,
 } from "./auth.types";
@@ -103,6 +105,14 @@ export async function changePasswordAction(input: ChangePasswordInput): Promise<
 
 export async function updateProfileAction(input: UpdateProfileInput): Promise<ActionResult<ProfileDto>> {
   return runAction(async () => updateProfile(await requireAuth(), input), "Profile updated.");
+}
+
+export async function updateProfilePhotoAction(input: ProfilePhotoInput): Promise<ActionResult> {
+  return runAction(async () => {
+    await updateProfilePhoto(await requireAuth(), input);
+    revalidatePath("/", "layout");
+    return undefined;
+  }, input.photo ? "Profile photo updated." : "Profile photo removed.");
 }
 
 export async function revokeAllSessionsAction(): Promise<ActionResult> {

@@ -14,6 +14,8 @@ export interface MessagingState {
   q?: string;
   c?: string;
   log?: boolean;
+  /** Opens "Message on Viber". */
+  start?: boolean;
 }
 
 export interface MessagingSearchParams {
@@ -24,6 +26,7 @@ export interface MessagingSearchParams {
   q?: string;
   c?: string;
   log?: string;
+  start?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,6 +41,7 @@ export function parseMessagingState(p: MessagingSearchParams): MessagingState {
     q: p.q?.trim().slice(0, 100) || undefined,
     c: UUID.test(c) ? c : undefined,
     log: p.log === "1",
+    start: p.start === "1",
   };
 }
 
@@ -51,6 +55,7 @@ export function messagingHref(state: MessagingState, patch: Partial<MessagingSta
   if (next.q) params.set("q", next.q);
   if (next.c) params.set("c", next.c);
   if (next.log) params.set("log", "1");
+  if (next.start) params.set("start", "1");
   const qs = params.toString();
   return qs ? `/messaging?${qs}` : "/messaging";
 }
@@ -59,4 +64,6 @@ export const DELIVERY_LABELS: Record<string, string> = {
   not_sent: "Not sent yet",
   sent_manually: "Sent from the app",
   simulated: "Delivered (simulated)",
+  sent: "Sent",
+  failed: "Not delivered",
 };

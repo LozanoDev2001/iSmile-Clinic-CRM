@@ -15,8 +15,17 @@ export function timeRange(a: CalendarAppointment) {
   return `${formatMinutes(start)} – ${formatMinutes(start + duration)}`;
 }
 
+/** "Cleaning", or "Cleaning +2" when more services are booked. */
+export function servicesSummary(a: CalendarAppointment) {
+  const [first, ...rest] = a.services;
+  if (!first) return "Appointment";
+  return rest.length ? `${first.name} +${rest.length}` : first.name;
+}
+
+export const servicesList = (a: CalendarAppointment) => a.services.map((s) => s.name).join(", ");
+
 export function appointmentLabel(a: CalendarAppointment) {
-  return `${a.patient.name}, ${a.service?.name ?? "Appointment"}, ${timeRange(a)}, ${a.dentist?.name ?? "No dentist"}, ${STATUS_META[a.status].label}`;
+  return `${a.patient.name}, ${servicesList(a) || "Appointment"}, ${timeRange(a)}, ${a.dentist?.name ?? "No dentist"}, ${STATUS_META[a.status].label}`;
 }
 
 interface AppointmentCardProps {
@@ -46,7 +55,7 @@ export function AppointmentCard({ appointment: a, href, selected, compact, class
       )}
     >
       <span className="truncate text-[13px] font-semibold">{a.patient.name}</span>
-      {compact ? null : <span className="truncate text-xs opacity-80">{a.service?.name ?? "Appointment"}</span>}
+      {compact ? null : <span className="truncate text-xs opacity-80">{servicesSummary(a)}</span>}
       <span className="shrink-0 truncate text-[11px] opacity-70">{compact ? formatMinutes(minutesOf(a).start) : `${timeRange(a)} · ${meta.label}`}</span>
     </Link>
   );

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { NamedRef } from "@backend/features/patients/patients.types";
 import type { LEAD_STAGES, LEAD_STATUSES, createLeadSchema, leadActionSchema } from "./lead.schema";
+import type { TreatmentCategoryTab } from "@backend/features/catalog/catalog.types";
 
 export type LeadStage = (typeof LEAD_STAGES)[number];
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -14,8 +15,12 @@ export interface LeadCard {
   stage: LeadStage;
   status: LeadStatus;
   hot: boolean;
+  message: string | null;
   source: NamedRef | null;
+  /** The first treatment, kept for readers that show one. */
   interest: NamedRef | null;
+  /** Every treatment they are interested in, in order; `active` is false once taken off the price list. */
+  interests: LeadTreatment[];
   assignee: NamedRef | null;
   nextActionAt: Date | null;
   attempts: number;
@@ -37,7 +42,6 @@ export interface LeadDetail extends LeadCard {
   contactId: string;
   email: string | null;
   preferredChannel: string | null;
-  message: string | null;
   patient: { id: string; patientNo: string } | null;
   appointment: { id: string; startsAt: Date; status: string } | null;
   activities: LeadActivityEntry[];
@@ -54,11 +58,23 @@ export interface LeadBoard {
   sources: (NamedRef & { open: number })[];
 }
 
+export type LeadCounts = Record<LeadStatus, number>;
+
+export interface Tally {
+  label: string;
+  count: number;
+}
+
 export interface ClosedLeads {
   leads: LeadCard[];
   total: number;
+  /** Leads closed the other way in the same period, for the share of closed leads. */
+  otherTotal: number;
   value: number;
-  reasons: { reason: string; count: number }[];
+  avgDaysToWin: number | null;
+  reasons: Tally[];
+  stages: Tally[];
+  sources: Tally[];
 }
 
 export interface LeadOptions {
@@ -66,4 +82,10 @@ export interface LeadOptions {
   sources: NamedRef[];
   services: (NamedRef & { price: number; durationMinutes: number | null })[];
   dentists: NamedRef[];
+  /** Category tabs for the treatment picker, with how many bookable treatments each holds. */
+  treatmentCategories: TreatmentCategoryTab[];
+}
+
+export interface LeadTreatment extends NamedRef {
+  active: boolean;
 }

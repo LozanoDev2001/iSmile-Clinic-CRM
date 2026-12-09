@@ -15,7 +15,10 @@ import {
   type AuthUser,
 } from "@backend/lib/authorization";
 import { normalizeError } from "@backend/lib/errors/api-error-handler";
+import { showsFrontDeskRail } from "@/features/dashboard/front-desk-access";
+import { getMyPhoto } from "@backend/features/auth/auth.service";
 import { miaStatus } from "@backend/features/crwdforce/crwdforce.service";
+import { getNavBadges } from "@backend/features/dashboard/dashboard.service";
 
 export default async function DashboardLayout({
   children,
@@ -34,16 +37,26 @@ export default async function DashboardLayout({
     throw error;
   }
 
-  const allowedKeys = NAV_MODULES.filter(
+  const visibleKeys = NAV_MODULES.filter(
     (m) => !m.permission || can(user, m.permission),
   ).map((m) => m.key);
+  // Settings already contains My profile; the stand-alone entry is for everyone else.
+  const allowedKeys = visibleKeys.includes("settings")
+    ? visibleKeys.filter((k) => k !== "profile")
+    : visibleKeys;
   const roleLabel = ROLE_LABELS[user.role];
+  const [photo, badges] = await Promise.all([
+    getMyPhoto(user),
+    getNavBadges(user),
+  ]);
 
   return (
     <div
       className={cn(
         outfit.className,
         "app-bg flex min-h-dvh gap-4 p-3 text-[#0E2A47] sm:p-3.5",
+        // A page marked data-fills-viewport fits the window and scrolls inside itself instead of the page growing.
+        "inbox:has-[[data-fills-viewport]]:h-dvh inbox:has-[[data-fills-viewport]]:overflow-hidden",
       )}
     >
       {user.idleSignOut ? (
@@ -53,17 +66,26 @@ export default async function DashboardLayout({
         allowedKeys={allowedKeys}
         userName={user.name}
         roleLabel={roleLabel}
+        photo={photo}
         panel={rail}
+        badges={badges}
+        panelPaths={[
+          "/crwdforce",
+          ...(showsFrontDeskRail(user) ? ["/dashboard"] : []),
+        ]}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-4 px-0 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-1 md:pb-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-4 px-0 pb-[calc(88px+env(safe-area-inset-bottom))] sm:px-1 md:pb-6 has-[[data-hides-phone-nav]]:pb-[calc(24px+env(safe-area-inset-bottom))] inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:pb-0">
         <TopBar
           userName={user.name}
           roleLabel={roleLabel}
+          photo={photo}
           miaConnected={
             can(user, "crwdforce.read") ? miaStatus().connected : null
           }
         />
-        <main className="min-w-0">{children}</main>
+        <main className="min-w-0 inbox:has-[[data-fills-viewport]]:flex inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:flex-1 inbox:has-[[data-fills-viewport]]:flex-col">
+          {children}
+        </main>
       </div>
     </div>
   );

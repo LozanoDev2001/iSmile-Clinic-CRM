@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
 import { requireAuth } from "@backend/lib/authorization";
-import { createLead, updateLead } from "./leads.service";
+import { createLead, searchLeadTreatments, updateLead } from "./leads.service";
+import type { TreatmentPage, TreatmentSearchInput } from "@backend/features/catalog/catalog.types";
 import type { CreateLeadInput, LeadActionInput, LeadDetail } from "./leads.types";
 
 // Leads feed the calendar and patient list when a consult is booked.
@@ -23,4 +24,8 @@ export async function updateLeadAction(id: string, input: LeadActionInput): Prom
     revalidate();
     return lead;
   }, "Lead updated.");
+}
+
+export async function searchLeadTreatmentsAction(query: TreatmentSearchInput): Promise<ActionResult<TreatmentPage>> {
+  return runAction(async () => searchLeadTreatments(await requireAuth(), query));
 }

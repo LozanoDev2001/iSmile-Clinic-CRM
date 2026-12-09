@@ -1,4 +1,5 @@
 import "server-only";
+import { BILLING_ENABLED } from "@backend/config/features";
 import {
   CLINIC_TIME_ZONE,
   ageFrom,
@@ -7,6 +8,7 @@ import {
   daysToBirthday,
 } from "@backend/config/clinic";
 import { leadsRepository } from "@backend/features/leads/leads.repository";
+import { NotificationOutbox } from "@backend/features/notifications/notifications.service";
 import { patientIdSchema } from "@backend/features/patients/patient.schema";
 import { settingsRepository } from "@backend/features/settings/settings.repository";
 import { clinicProfileFrom } from "@backend/features/settings/settings.types";
@@ -19,7 +21,7 @@ import {
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
-import { deliver } from "./messaging.delivery";
+import { deliver, type DeliveryResult } from "./messaging.delivery";
 import {
   messagingRepository,
   toSummary,
@@ -35,6 +37,7 @@ import {
   incomingMessageSchema,
   messageIdSchema,
   replySchema,
+  startViberSchema,
   savedRepliesSchema,
   statusSchema,
 } from "./messaging.schema";
@@ -146,7 +149,7 @@ async function conversationFor(
   );
 }
 
-/** Saves an outgoing message and "sends" it; without a connector it stays not sent for staff to send by hand. */
+/** Saves an outgoing message; without a result from a real send it is simulated, or left not sent for staff to send by hand. */
 async function sendOut(
   conversationId: string,
   body: string,
@@ -154,8 +157,9 @@ async function sendOut(
   kind: string,
   tx: TransactionClient,
   broadcastId: string | null = null,
+  sent: DeliveryResult | null = null,
 ) {
-  const delivery = await deliver();
+  const delivery = sent ?? (await deliver());
   const message = await messagingRepository.addMessage(
     {
       conversationId,
@@ -164,6 +168,7 @@ async function sendOut(
       senderUserId,
       kind,
       deliveryStatus: delivery.status,
+      providerMessageId: delivery.providerMessageId,
       broadcastId,
     },
     tx,
@@ -257,7 +262,7 @@ export async function getConversation(
           interest: lead.interestedService
             ? {
                 name: lead.interestedService.name,
-                price: lead.interestedService.price.toNumber(),
+                price: BILLING_ENABLED ? lead.interestedService.price.toNumber() : 0,
               }
             : null,
         }
@@ -280,7 +285,8 @@ export async function receiveMessage(
 ): Promise<{ conversationId: string; newLead: boolean }> {
   assertPermission(user, "messaging.send");
   const data = incomingMessageSchema.parse(input);
-  return prisma.$transaction(async (tx) => {
+  const outbox = new NotificationOutbox();
+  const received = await prisma.$transaction(async (tx) => {
     const digits = data.phone?.replace(/\D/g, "") ?? "";
     const known =
       digits.length >= 7
@@ -319,7 +325,7 @@ export async function receiveMessage(
           clinicId: user.clinicId,
           contactId,
           sourceId: source?.id ?? null,
-          interestedServiceId: null,
+          interestedServiceIds: [],
           message: data.body,
           hot: false,
           assignedToId: null,
@@ -372,8 +378,19 @@ export async function receiveMessage(
       },
       tx,
     );
+    const thread = await messagingRepository.findConversation({ clinicId: user.clinicId }, conversation.id, tx);
+    if (thread) {
+      await outbox.notify(
+        tx,
+        "message.received",
+        { conversationId: thread.id, contactName: thread.contact.fullName, channel: CHANNEL_SOURCE[thread.channel] ?? thread.channel, assigneeId: thread.assignedTo?.id ?? null },
+        { clinicId: user.clinicId, actorId: user.id },
+      );
+    }
     return { conversationId: conversation.id, newLead };
   });
+  outbox.publish();
+  return received;
 }
 
 async function conversationInScope(
@@ -397,9 +414,12 @@ export async function reply(
 ): Promise<void> {
   assertPermission(user, "messaging.send");
   const { body } = replySchema.parse(input);
+  // Sent before the transaction, so a slow platform never holds database locks.
+  const target = await conversationInScope(user, rawId, prisma);
+  const delivery = await deliver({ channel: target.channel, to: target.externalRef, body });
   await prisma.$transaction(async (tx) => {
     const conversation = await conversationInScope(user, rawId, tx);
-    await sendOut(conversation.id, body, user.id, "chat", tx);
+    await sendOut(conversation.id, body, user.id, "chat", tx, null, delivery);
     // Whoever answers an unassigned chat takes it.
     if (!conversation.assignedTo)
       await messagingRepository.updateConversation(
@@ -408,6 +428,28 @@ export async function reply(
         tx,
       );
   });
+}
+
+/** Staff write to a patient first on Viber: the message is sent, then the chat opens in the inbox like any other. */
+export async function startViberConversation(user: AuthUser, input: unknown): Promise<{ conversationId: string; status: DeliveryResult["status"] }> {
+  assertPermission(user, "messaging.send");
+  const { patientId, body } = startViberSchema.parse(input);
+  const patient = await messagingRepository.patientContact(recordScope(user), patientId);
+  if (!patient) throw Errors.notFound("patient");
+  const to = externalRefFor("viber", patient.contact.phone, null);
+  if (!to) throw Errors.validation({ patientId: ["This patient has no mobile number on file. Add one to their profile first."] });
+
+  // Sent before the transaction, so a slow platform never holds database locks.
+  const delivery = await deliver({ channel: "viber", to, body });
+  const conversationId = await prisma.$transaction(async (tx) => {
+    const conversation = await conversationFor(user.clinicId, { id: patient.contact.id, phone: patient.contact.phone, email: null }, "viber", tx);
+    await sendOut(conversation.id, body, user.id, "chat", tx, null, delivery);
+    // Whoever starts the chat looks after it, unless someone already does.
+    const current = await messagingRepository.findConversation({ clinicId: user.clinicId }, conversation.id, tx);
+    await messagingRepository.updateConversation(conversation.id, { status: "open", ...(current?.assignedTo ? {} : { assignedToId: user.id }) }, tx);
+    return conversation.id;
+  });
+  return { conversationId, status: delivery.status };
 }
 
 export async function markMessageSent(
@@ -435,6 +477,7 @@ export async function assignConversation(
 ): Promise<void> {
   assertPermission(user, "messaging.send");
   const { assigneeId } = assignSchema.parse(input);
+  const outbox = new NotificationOutbox();
   await prisma.$transaction(async (tx) => {
     const conversation = await conversationInScope(user, rawId, tx);
     if (
@@ -452,7 +495,16 @@ export async function assignConversation(
       { assignedToId: assigneeId },
       tx,
     );
+    if (assigneeId && assigneeId !== conversation.assignedTo?.id) {
+      await outbox.notify(
+        tx,
+        "conversation.assigned",
+        { conversationId: conversation.id, contactName: conversation.contact.fullName, channel: CHANNEL_SOURCE[conversation.channel] ?? conversation.channel, assigneeId, actorName: user.name },
+        { clinicId: user.clinicId, actorId: user.id },
+      );
+    }
   });
+  outbox.publish();
 }
 
 export async function setConversationStatus(
@@ -475,9 +527,10 @@ export async function setConversationStatus(
 
 export async function getSavedReplies(user: AuthUser): Promise<SavedReply[]> {
   assertPermission(user, "messaging.read");
+  // Built-in replies that quote a price are left out while billing is off.
   return (
     (await clinicSettings(user.clinicId)).messaging.savedReplies ??
-    DEFAULT_SAVED_REPLIES
+    DEFAULT_SAVED_REPLIES.filter((r) => BILLING_ENABLED || !r.body.includes("₱"))
   );
 }
 
@@ -625,7 +678,7 @@ function inAudience(
     case "kids":
       return age !== null && age <= KID_MAX_AGE;
     case "seniors":
-      return !!p.scPwdId || (age !== null && age >= SENIOR_AGE);
+      return (BILLING_ENABLED && !!p.scPwdId) || (age !== null && age >= SENIOR_AGE);
     case "birthdays_month":
       return !!dob && dob.slice(5, 7) === today.slice(5, 7);
     case "recall": {

@@ -1,6 +1,8 @@
 import "server-only";
-import { ASSIGNABLE_ROLES } from "@backend/config/permissions";
+import { pickableRoles } from "@backend/config/permissions";
 import { authRepository } from "@backend/features/auth/auth.repository";
+import { loadTreatmentCategories } from "@backend/features/catalog/catalog.service";
+import { activeSpecialties, assertProviderExitConfirmed, ensureDentistProfile, setInvitedClinicalProfile } from "@backend/features/providers/providers.service";
 import { createInviteToken, sendInviteEmail } from "@backend/features/auth/password-reset.service";
 import { assertPermission, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
@@ -12,10 +14,11 @@ import { inviteUserSchema, setUserActiveSchema } from "./user.schema";
 import { usersRepository } from "./users.repository";
 import type { InviteOptions, InviteUserInput, InviteUserResult, SetUserActiveInput } from "./users.types";
 
-/** Roles the actor may choose from when inviting. */
-export function getInviteOptions(actor: AuthUser): InviteOptions {
+/** Roles the actor may choose from when inviting, the recognised specialties and the service categories for a new dentist. */
+export async function getInviteOptions(actor: AuthUser): Promise<InviteOptions> {
   assertPermission(actor, "users.create");
-  return { roles: [...ASSIGNABLE_ROLES[actor.role]] };
+  const [specialties, categories] = await Promise.all([activeSpecialties(actor.clinicId), loadTreatmentCategories(actor.clinicId)]);
+  return { roles: pickableRoles(actor.role), specialties, categories };
 }
 
 /**
@@ -25,7 +28,7 @@ export function getInviteOptions(actor: AuthUser): InviteOptions {
 export async function inviteUser(actor: AuthUser, input: InviteUserInput): Promise<InviteUserResult & { userId: string }> {
   assertPermission(actor, "users.create");
   const data = inviteUserSchema.parse(input);
-  if (!ASSIGNABLE_ROLES[actor.role].includes(data.role)) throw Errors.forbidden("You cannot assign this role.");
+  if (!pickableRoles(actor.role).includes(data.role)) throw Errors.forbidden("You cannot assign this role.");
   if (await usersRepository.emailTaken(actor.clinicId, data.email)) {
     throw Errors.validation({ email: ["Someone in this clinic already uses this email"] });
   }
@@ -38,9 +41,13 @@ export async function inviteUser(actor: AuthUser, input: InviteUserInput): Promi
       { clinicId: actor.clinicId, fullName: data.name, email: data.email, jobTitle: data.jobTitle, roleId: role.id },
       tx,
     );
+    if (data.role === "DENTIST") {
+      await ensureDentistProfile(actor.clinicId, user.id, tx);
+      await setInvitedClinicalProfile(actor.clinicId, user.id, data, tx);
+    }
     const token = await createInviteToken(user.id, tx);
     await audit(
-      { action: AUDIT_ACTIONS.USER_INVITED, resourceType: "user", resourceId: user.id, actorId: actor.id, clinicId: actor.clinicId, metadata: { role: data.role } },
+      { action: AUDIT_ACTIONS.USER_INVITED, resourceType: "user", resourceId: user.id, actorId: actor.id, clinicId: actor.clinicId, metadata: { role: data.role, ...(data.role === "DENTIST" ? { designation: data.designation, primarySpecialty: data.primarySpecialty, serviceCount: data.serviceIds.length } : {}) } },
       tx,
     );
     return { user, token };
@@ -58,10 +65,11 @@ export async function inviteUser(actor: AuthUser, input: InviteUserInput): Promi
 
 /** Deactivating ends every session; reactivating restores "invited" if no password was ever set. */
 export async function setUserActive(actor: AuthUser, input: SetUserActiveInput): Promise<void> {
-  const { userId, active } = setUserActiveSchema.parse(input);
+  const { userId, active, confirmImpact } = setUserActiveSchema.parse(input);
   const target = await loadEditableMember(actor, userId);
 
   await prisma.$transaction(async (tx) => {
+    const upcoming = active ? 0 : await assertProviderExitConfirmed(target.clinicId, { id: userId, name: target.fullName, role: target.role }, confirmImpact, tx);
     await usersRepository.setStatus(userId, active ? (target.hasPassword ? "active" : "invited") : "disabled", tx);
     if (!active) await authRepository.revokeUserSessions(userId, tx);
     await audit(
@@ -72,6 +80,7 @@ export async function setUserActive(actor: AuthUser, input: SetUserActiveInput):
         actorId: actor.id,
         clinicId: target.clinicId,
         before: { status: target.status },
+        ...(upcoming ? { metadata: { upcomingAppointmentsKept: upcoming } } : {}),
       },
       tx,
     );

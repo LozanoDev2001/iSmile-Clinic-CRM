@@ -6,6 +6,7 @@ import { FormRootError, FormTextField } from "@/components/forms/form-field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { useActionForm } from "@/hooks/use-action-form";
 import { cn } from "@/lib/utils";
+import { BILLING_ENABLED } from "@backend/config/features";
 import { updateClinicProfileAction } from "@backend/features/settings/settings.controller";
 import { clinicProfileSchema } from "@backend/features/settings/settings.schema";
 import type { ClinicProfile } from "@backend/features/settings/settings.types";
@@ -26,7 +27,7 @@ const timeClass =
 
 interface ClinicProfileFormProps {
   profile: ClinicProfile;
-  servicesOffered: string[];
+  servicesOffered: { id: string; name: string }[];
   canEdit: boolean;
 }
 
@@ -57,13 +58,16 @@ export function ClinicProfileForm({ profile, servicesOffered, canEdit }: ClinicP
           <FormTextField form={form} name="address" label="Address" placeholder="Street, city" autoComplete="street-address" className={inputClass} />
         </div>
 
-        <label className="flex items-start gap-3 rounded-2xl bg-[#F4F6F9]/80 px-4 py-3">
-          <input type="checkbox" className="mt-1 size-4 accent-[#1D5296]" {...form.register("vatRegistered")} />
-          <span className="flex flex-col">
-            <span className="text-[15px]">VAT-registered</span>
-            <span className="text-xs text-[#5E6B7E]">Adds 12% VAT to invoices. Senior citizens and PWDs are always VAT-exempt and get 20% off.</span>
-          </span>
-        </label>
+        {/* Hidden with billing; the stored value is still sent back unchanged. */}
+        {BILLING_ENABLED ? (
+          <label className="flex items-start gap-3 rounded-2xl bg-[#F4F6F9]/80 px-4 py-3">
+            <input type="checkbox" className="mt-1 size-4 accent-[#1D5296]" {...form.register("vatRegistered")} />
+            <span className="flex flex-col">
+              <span className="text-[15px]">VAT-registered</span>
+              <span className="text-xs text-[#5E6B7E]">Adds 12% VAT to invoices. Senior citizens and PWDs are always VAT-exempt and get 20% off.</span>
+            </span>
+          </label>
+        ) : null}
 
         <section aria-labelledby="hours-heading" className="flex flex-col gap-2">
           <h3 id="hours-heading" className="text-sm text-[#46566B]">
@@ -102,19 +106,19 @@ export function ClinicProfileForm({ profile, servicesOffered, canEdit }: ClinicP
             Services offered
           </h3>
           <Link href="/settings/services" className="text-xs text-[#1D5296] underline">
-            Edit price list
+            {BILLING_ENABLED ? "Edit price list" : "Edit services"}
           </Link>
         </div>
         {servicesOffered.length ? (
           <ul className="flex flex-wrap gap-2">
-            {servicesOffered.map((name) => (
-              <li key={name} className="rounded-full bg-[#E4EEFB] px-3 py-1 text-[13px] text-[#10305A]">
+            {servicesOffered.map(({ id, name }) => (
+              <li key={id} className="rounded-full bg-[#E4EEFB] px-3 py-1 text-[13px] text-[#10305A]">
                 {name}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-[#5E6B7E]">No dental services on the price list yet.</p>
+          <p className="text-sm text-[#5E6B7E]">No dental services on the list yet.</p>
         )}
       </section>
 

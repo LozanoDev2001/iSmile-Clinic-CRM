@@ -1,16 +1,22 @@
 import "server-only";
 import { CLINIC_TIME_ZONE, addDays, clinicInstant, clinicToday } from "@backend/config/clinic";
 import { bookInTransaction } from "@backend/features/appointments/appointments.service";
+import { round2 } from "@backend/features/billing/billing.calc";
 import { catalogRepository } from "@backend/features/catalog/catalog.repository";
+import { searchTreatmentPage, treatmentCategoryTabs } from "@backend/features/catalog/catalog.service";
+import type { TreatmentPage } from "@backend/features/catalog/catalog.types";
+import { NotificationOutbox } from "@backend/features/notifications/notifications.service";
 import { patientsRepository } from "@backend/features/patients/patients.repository";
+import { providersRepository } from "@backend/features/providers/providers.repository";
 import { staffWithPermission } from "@backend/features/users/staff.service";
 import { assertPermission, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
-import { LEAD_STAGES, boardQuerySchema, closedQuerySchema, createLeadSchema, leadActionSchema, leadIdSchema } from "./lead.schema";
+import { ALL_MONTHS, LEAD_STAGES, boardQuerySchema, closedQuerySchema, createLeadSchema, leadActionSchema, leadIdSchema } from "./lead.schema";
 import { leadsRepository, toCard, type LeadDetailRow } from "./leads.repository";
-import type { ClosedLeads, CreateLeadInput, LeadActionInput, LeadBoard, LeadCard, LeadDetail, LeadOptions, LeadStage } from "./leads.types";
+import type { ClosedLeads, CreateLeadInput, LeadActionInput, LeadBoard, LeadCard, LeadCounts, LeadDetail, LeadOptions, LeadStage, LeadStatus, Tally } from "./leads.types";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 const HOUR_MS = 3_600_000;
 /** How soon a new lead should be called once someone is assigned. */
@@ -35,19 +41,26 @@ const isDue = (lead: LeadCard, endOfToday: Date) => lead.status === "open" && le
 
 export async function getLeadOptions(user: AuthUser): Promise<LeadOptions> {
   assertPermission(user, "leads.read");
-  const [staff, sources, services, [dentists]] = await Promise.all([
+  const [staff, sources, services, dentists, treatmentCategories] = await Promise.all([
     leadStaff(user.clinicId),
     leadsRepository.sources(user.clinicId),
     catalogRepository.listActive(user.clinicId),
-    patientsRepository.formOptions(user.clinicId),
+    providersRepository.bookable(user.clinicId),
+    treatmentCategoryTabs(user.clinicId),
   ]);
   const durations = new Map((await catalogRepository.listBookable(user.clinicId)).map((s) => [s.id, s.durationMinutes]));
   return {
     staff,
     sources,
-    services: services.filter((s) => s.kind === "service").map((s) => ({ id: s.id, name: s.name, price: s.price.toNumber(), durationMinutes: durations.get(s.id) ?? null })),
+    services: services.filter((s) => s.kind === "service").map((s) => ({ id: s.id, name: s.name, price: BILLING_ENABLED ? s.price.toNumber() : 0, durationMinutes: durations.get(s.id) ?? null })),
     dentists: dentists.map((d) => ({ id: d.id, name: d.fullName })),
+    treatmentCategories,
   };
+}
+
+export async function searchLeadTreatments(user: AuthUser, rawQuery: unknown): Promise<TreatmentPage> {
+  assertPermission(user, "leads.read");
+  return searchTreatmentPage(user.clinicId, rawQuery);
 }
 
 export async function getLeadBoard(user: AuthUser, rawQuery: unknown): Promise<LeadBoard> {
@@ -75,24 +88,49 @@ export async function getLeadBoard(user: AuthUser, rawQuery: unknown): Promise<L
     unassignedCount: open.filter((l) => !l.assignee).length,
     dueCount: open.filter((l) => isDue(l, endOfToday)).length,
     wonThisMonth: won._count,
-    wonValueThisMonth: won._sum.wonValue?.toNumber() ?? 0,
+    wonValueThisMonth: BILLING_ENABLED ? (won._sum.wonValue?.toNumber() ?? 0) : 0,
     sources: sources.map((s) => ({ ...s, open: open.filter((l) => l.source?.id === s.id).length })),
   };
+}
+
+/** How many leads the clinic has in each status, for the tab badges. */
+export async function getLeadCounts(user: AuthUser): Promise<LeadCounts> {
+  assertPermission(user, "leads.read");
+  const rows = await leadsRepository.statusCounts(user.clinicId);
+  const counts: LeadCounts = { open: 0, won: 0, lost: 0 };
+  for (const r of rows) if (r.status in counts) counts[r.status as LeadStatus] = r._count;
+  return counts;
+}
+
+const OTHER_STATUS = { won: "lost", lost: "won" } as const;
+const MS_PER_DAY = 86_400_000;
+
+/** Counts each value, most common first. */
+function tally(values: (string | null | undefined)[]): Tally[] {
+  const counts = new Map<string, number>();
+  for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
 }
 
 export async function getClosedLeads(user: AuthUser, rawQuery: unknown): Promise<ClosedLeads> {
   assertPermission(user, "leads.read");
   const { status, month = clinicToday().slice(0, 7) } = closedQuerySchema.parse(rawQuery);
   const start = `${month}-01`;
-  const next = `${addDays(start, 31).slice(0, 7)}-01`;
-  const leads = await leadsRepository.closedLeads(user.clinicId, status, clinicInstant(start), clinicInstant(next));
-  const counts = new Map<string, number>();
-  for (const l of leads) if (l.closedReason) counts.set(l.closedReason, (counts.get(l.closedReason) ?? 0) + 1);
+  const range = month === ALL_MONTHS ? undefined : { from: clinicInstant(start), to: clinicInstant(`${addDays(start, 31).slice(0, 7)}-01`) };
+  const [leads, otherTotal] = await Promise.all([
+    leadsRepository.closedLeads(user.clinicId, status, range),
+    leadsRepository.closedCount(user.clinicId, OTHER_STATUS[status], range),
+  ]);
+  const winDays = status === "won" ? leads.flatMap((l) => (l.closedAt ? [(l.closedAt.getTime() - l.createdAt.getTime()) / MS_PER_DAY] : [])) : [];
   return {
     leads,
     total: leads.length,
-    value: leads.reduce((sum, l) => sum + (l.wonValue ?? 0), 0),
-    reasons: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+    otherTotal,
+    value: BILLING_ENABLED ? leads.reduce((sum, l) => sum + (l.wonValue ?? 0), 0) : 0,
+    avgDaysToWin: winDays.length ? Math.round((winDays.reduce((a, b) => a + b, 0) / winDays.length) * 10) / 10 : null,
+    reasons: tally(leads.map((l) => l.closedReason)),
+    stages: tally(leads.map((l) => l.stage)),
+    sources: tally(leads.map((l) => l.source?.name)),
   };
 }
 
@@ -102,7 +140,6 @@ function toDetail(row: LeadDetailRow): LeadDetail {
     contactId: row.contactId,
     email: row.contact.email,
     preferredChannel: row.contact.preferredChannel,
-    message: row.message,
     patient: row.convertedPatient,
     appointment: row.appointment,
     activities: row.leadActivities.map((a) => ({ id: a.id, type: a.activityType, content: a.content, actorName: a.actor?.fullName ?? null, occurredAt: a.occurredAt })),
@@ -119,15 +156,18 @@ export async function getLead(user: AuthUser, rawId: unknown): Promise<LeadDetai
 export async function createLead(user: AuthUser, input: CreateLeadInput): Promise<{ id: string; existingPatientNo: string | null }> {
   assertPermission(user, "leads.create");
   const data = createLeadSchema.parse(input);
-  return prisma.$transaction(async (tx) => {
+  const outbox = new NotificationOutbox();
+  const result = await prisma.$transaction(async (tx) => {
     if (data.sourceId && !(await leadsRepository.sourceExists(user.clinicId, data.sourceId, tx))) throw Errors.validation({ sourceId: ["Choose a platform from the list"] });
-    if (data.interestedServiceId && !(await catalogRepository.findActive(user.clinicId, data.interestedServiceId, tx))) throw Errors.validation({ interestedServiceId: ["Choose a treatment from the list"] });
+    await treatmentNames(user.clinicId, data.interestedServiceIds, tx, "interestedServiceIds");
     if (data.assigneeId) await assertAssignable(user.clinicId, data.assigneeId, tx);
 
     const digits = data.phone?.replace(/\D/g, "") ?? "";
     const existing = digits.length >= 7 ? await leadsRepository.contactByPhone(user.clinicId, digits, tx) : null;
     if (existing?.leads.length) throw Errors.conflict("This number already has an open lead. Open that one instead.", { phone: ["Already an open lead"] });
-    const contactId = existing?.id ?? (await leadsRepository.createContact(user.clinicId, { fullName: data.fullName, phone: data.phone, email: data.email, preferredChannel: data.preferredChannel }, tx)).id;
+    const contactId = existing?.id ?? (await leadsRepository.createContact(user.clinicId, { fullName: data.fullName, phone: data.phone, email: data.email, preferredChannel: data.preferredChannel, city: data.city }, tx)).id;
+    // A returning number keeps its contact; a newly given city replaces the old one.
+    if (existing && data.city) await leadsRepository.setContactCity(existing.id, data.city, tx);
 
     const hours = data.hot ? FIRST_CALL_HOURS.hot : FIRST_CALL_HOURS.normal;
     const lead = await leadsRepository.create(
@@ -135,7 +175,7 @@ export async function createLead(user: AuthUser, input: CreateLeadInput): Promis
         clinicId: user.clinicId,
         contactId,
         sourceId: data.sourceId,
-        interestedServiceId: data.interestedServiceId,
+        interestedServiceIds: data.interestedServiceIds,
         message: data.message,
         hot: data.hot,
         assignedToId: data.assigneeId,
@@ -147,12 +187,20 @@ export async function createLead(user: AuthUser, input: CreateLeadInput): Promis
     const patientNote = existing?.patient ? ` · already patient ${existing.patient.patientNo}` : "";
     await leadsRepository.addActivity({ leadId: lead.id, actorId: user.id, activityType: "created", content: `Lead added${patientNote}` }, tx);
     await audit({ action: AUDIT_ACTIONS.LEAD_CREATED, resourceType: "lead", resourceId: lead.id, actorId: user.id, clinicId: user.clinicId }, tx);
+    const origin = { clinicId: user.clinicId, actorId: user.id };
+    if (data.assigneeId) {
+      await outbox.notify(tx, "lead.assigned", { leadId: lead.id, leadName: existing?.fullName ?? data.fullName, assigneeId: data.assigneeId, hot: data.hot, actorName: user.name }, origin);
+    } else if (data.hot) {
+      await outbox.notify(tx, "lead.hot_unassigned", { leadId: lead.id, sourceName: null }, origin);
+    }
     return { id: lead.id, existingPatientNo: existing?.patient?.patientNo ?? null };
   });
+  outbox.publish();
+  return result;
 }
 
 /** The patient behind a lead: the contact's existing patient record, or a new one numbered like any other. */
-async function patientForLead(user: AuthUser, lead: LeadDetailRow, dentistId: string, tx: TransactionClient): Promise<string> {
+async function patientForLead(user: AuthUser, lead: LeadDetailRow, dentistId: string | null, tx: TransactionClient): Promise<string> {
   if (lead.convertedPatient) return lead.convertedPatient.id;
   const existing = await tx.patient.findUnique({ where: { contactId: lead.contactId }, select: { id: true } });
   if (existing) return existing.id;
@@ -170,6 +218,35 @@ async function servicePrice(clinicId: string, serviceId: string, tx: Transaction
   return { name: service.name, price: service.price.toNumber() };
 }
 
+/** Names of the chosen treatments, in the given order; refuses any that are no longer on the service list. */
+async function treatmentNames(clinicId: string, ids: string[], tx: TransactionClient, field: string): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const found = await catalogRepository.findActiveByIds(clinicId, ids, tx);
+  if (found.length !== ids.length) throw Errors.validation({ [field]: ["A treatment is no longer on the service list. Choose again."] });
+  return new Map(found.map((s) => [s.id, s.name]));
+}
+
+/** The lead's treatments with `serviceId` first, so the treatment a step names becomes the main one. */
+/** Makes the dentist chosen on winning the patient's attending dentist, auditing a change from an earlier one. */
+async function setAttendingDentist(user: AuthUser, leadId: string, patientId: string, dentistId: string, tx: TransactionClient) {
+  const patient = await tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: { primaryDentistId: true } });
+  if (patient.primaryDentistId === dentistId) return;
+  await tx.patient.update({ where: { id: patientId }, data: { primaryDentistId: dentistId } });
+  await audit(
+    {
+      action: AUDIT_ACTIONS.PATIENT_PRIMARY_DENTIST_CHANGED,
+      resourceType: "patient",
+      resourceId: patientId,
+      actorId: user.id,
+      clinicId: user.clinicId,
+      metadata: { fromDentistId: patient.primaryDentistId, toDentistId: dentistId, fromLead: leadId },
+    },
+    tx,
+  );
+}
+
+const withMain =(lead: LeadDetailRow, serviceId: string) => [serviceId, ...lead.services.map((s) => s.service.id).filter((id) => id !== serviceId)];
+
 const activityTime = new Intl.DateTimeFormat("en-PH", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: CLINIC_TIME_ZONE });
 const when = (d: Date) => activityTime.format(d);
 
@@ -177,18 +254,23 @@ export async function updateLead(user: AuthUser, rawId: unknown, input: LeadActi
   assertPermission(user, "leads.update");
   const id = leadIdSchema.parse(rawId);
   const action = leadActionSchema.parse(input);
+  const outbox = new NotificationOutbox();
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const lead = await leadsRepository.findDetail(user.clinicId, id, tx);
     if (!lead) throw Errors.notFound("lead");
     if (action.type === "reopen" ? lead.status !== "lost" : action.type !== "note" && lead.status !== "open") {
-      throw Errors.conflict(action.type === "reopen" ? "Only lost leads can be reopened." : "This lead is closed. Reopen it first.");
+      throw Errors.conflict(action.type === "reopen" ? "Only terminated leads can be reopened." : "This lead is closed. Reopen it first.");
     }
-    if (action.type !== "note") await assertAssignable(user.clinicId, action.assigneeId, tx);
+    // A pipeline step names who handles the lead next; notes and treatment changes leave the assignee and reminders alone.
+    const step = action.type !== "note" && action.type !== "set_services" ? action : null;
+    if (step) await assertAssignable(user.clinicId, step.assigneeId, tx);
     if ("nextAt" in action) assertNotLongPast(action.nextAt);
 
-    const base = action.type === "note" ? {} : { assignedToId: action.assigneeId };
+    const base = step ? { assignedToId: step.assigneeId } : {};
     let data: Parameters<typeof leadsRepository.update>[1] = base;
+    // New ordered treatment list when this step changes it.
+    let services: string[] | null = null;
     let text: string;
     switch (action.type) {
       case "assign":
@@ -207,28 +289,36 @@ export async function updateLead(user: AuthUser, rawId: unknown, input: LeadActi
         const patientId = await patientForLead(user, lead, action.dentistId, tx);
         const booked = await bookInTransaction(
           user,
-          { dentistId: action.dentistId, date: action.date, startMinutes: action.startMinutes, durationMinutes: action.durationMinutes, patientId, serviceId: action.serviceId, bookingSource: "lead", notes: action.note },
+          { dentistId: action.dentistId, date: action.date, startMinutes: action.startMinutes, durationMinutes: action.durationMinutes, patientId, serviceIds: action.serviceId ? [action.serviceId] : [], bookingSource: "lead", notes: action.note },
           tx,
+          outbox,
         );
-        data = { ...base, stage: "consult_booked", nextActionAt: null, appointmentId: booked.id, convertedPatientId: patientId, convertedAt: lead.convertedPatient ? undefined : new Date(), ...(action.serviceId ? { interestedServiceId: action.serviceId } : {}) };
+        data = { ...base, stage: "consult_booked", nextActionAt: null, appointmentId: booked.id, convertedPatientId: patientId, convertedAt: lead.convertedPatient ? undefined : new Date() };
+        if (action.serviceId) services = withMain(lead, action.serviceId);
         text = `Consult booked for ${when(clinicInstant(action.date, action.startMinutes))}`;
         break;
       }
       case "plan_sent": {
         const service = await servicePrice(user.clinicId, action.serviceId, tx);
-        data = { ...base, stage: "plan_sent", interestedServiceId: action.serviceId, nextActionAt: action.nextAt };
+        data = { ...base, stage: "plan_sent", nextActionAt: action.nextAt };
+        services = withMain(lead, action.serviceId);
         text = `Plan sent · ${service.name} · decision follow-up ${when(action.nextAt)}`;
         break;
       }
       case "won": {
-        const service = await servicePrice(user.clinicId, action.serviceId, tx);
-        data = { ...base, status: "won", interestedServiceId: action.serviceId, wonValue: service.price, closedAt: new Date(), closedReason: null, nextActionAt: null };
-        text = `Won · ${service.name}`;
+        // Current prices of the chosen treatments, including any since taken off the price list.
+        if (!lead.services.length) throw Errors.validation({ serviceIds: ["Add the treatments under Interested in first"] }, "Add the treatments they want under Interested in before marking the lead won.");
+        const wonValue = round2(lead.services.reduce((sum, s) => sum + s.service.price.toNumber(), 0));
+        if (!(await patientsRepository.isClinicDentist(user.clinicId, action.dentistId, tx))) throw Errors.validation({ dentistId: ["Choose a dentist from the list"] });
+        const patientId = await patientForLead(user, lead, action.dentistId, tx);
+        await setAttendingDentist(user, lead.id, patientId, action.dentistId, tx);
+        data = { ...base, status: "won", wonValue, closedAt: new Date(), closedReason: null, nextActionAt: null, convertedPatientId: patientId, convertedAt: lead.convertedPatient ? undefined : new Date() };
+        text = `Won · ${lead.services.map((s) => s.service.name).join(", ")}`;
         break;
       }
       case "lost":
         data = { ...base, status: "lost", closedAt: new Date(), closedReason: action.reason, nextActionAt: null };
-        text = `Lost · ${action.reason}`;
+        text = `Terminated · ${action.reason}`;
         break;
       case "reopen":
         data = { ...base, status: "open", stage: "assigned", closedAt: null, closedReason: null, wonValue: null, nextActionAt: action.nextAt };
@@ -237,14 +327,43 @@ export async function updateLead(user: AuthUser, rawId: unknown, input: LeadActi
       case "note":
         text = action.note;
         break;
+      case "set_services": {
+        const before = lead.services.map((s) => s.service);
+        if (before.map((s) => s.id).join() !== action.expectedServiceIds.join()) {
+          throw Errors.conflict("Someone else changed these treatments just now. Reopen the lead to see their change, then try again.", { serviceIds: ["Changed by someone else"] });
+        }
+        if (before.map((s) => s.id).join() === action.serviceIds.join()) throw Errors.conflict("Those treatments are already set.");
+        // Only newly added treatments must be on the price list; ones it already had stay even if archived since.
+        const addedIds = action.serviceIds.filter((sid) => !before.some((b) => b.id === sid));
+        const names = await treatmentNames(user.clinicId, addedIds, tx, "serviceIds");
+        const added = addedIds.map((sid) => names.get(sid));
+        const removed = before.filter((b) => !action.serviceIds.includes(b.id)).map((b) => b.name);
+        services = action.serviceIds;
+        text = action.serviceIds.length
+          ? ["Treatments", ...(added.length ? [`added ${added.join(", ")}`] : []), ...(removed.length ? [`removed ${removed.join(", ")}`] : []), ...(added.length || removed.length ? [] : ["reordered"])].join(" · ")
+          : "Treatments cleared";
+        break;
+      }
     }
-    if (action.type !== "note") await leadsRepository.update(id, data, tx);
-    const note = action.type !== "note" && action.note ? ` · Note: ${action.note}` : "";
+    if (action.type !== "note" && action.type !== "set_services") await leadsRepository.update(id, data, tx);
+    if (services) await leadsRepository.setServices(id, services, tx);
+    const note = step?.note ? ` · Note: ${step.note}` : "";
     await leadsRepository.addActivity({ leadId: id, actorId: user.id, activityType: action.type, content: `${text}${note}` }, tx);
     await audit({ action: AUDIT_ACTIONS.LEAD_UPDATED, resourceType: "lead", resourceId: id, actorId: user.id, clinicId: user.clinicId, metadata: { type: action.type } }, tx);
+
+    if (step) {
+      const origin = { clinicId: user.clinicId, actorId: user.id };
+      // Any logged step settles the reminders for the call that was due.
+      await outbox.resolve(tx, user.clinicId, "lead", id, ["lead.call_due", "lead.call_overdue"]);
+      if (step.assigneeId !== lead.assignedTo?.id) {
+        await outbox.notify(tx, "lead.assigned", { leadId: id, leadName: lead.contact.fullName, assigneeId: step.assigneeId, hot: lead.hot, actorName: user.name }, origin);
+      }
+    }
 
     const updated = await leadsRepository.findDetail(user.clinicId, id, tx);
     if (!updated) throw Errors.notFound("lead");
     return toDetail(updated);
   });
+  outbox.publish();
+  return result;
 }

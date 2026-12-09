@@ -1,194 +1,293 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { toast } from "sonner";
-import { FormRootError, FormTextField } from "@/components/forms/form-field";
-import { SubmitButton } from "@/components/forms/submit-button";
-import { useActionForm } from "@/hooks/use-action-form";
+import { Modal } from "@/components/shared/modal";
+import { Pill } from "@/components/shared/pill";
 import { cn } from "@/lib/utils";
-import { archiveServiceAction, createServiceAction, updateServiceAction } from "@backend/features/catalog/catalog.controller";
-import { serviceInputSchema } from "@backend/features/catalog/catalog.schema";
-import { VAT_RATE, round2 } from "@backend/features/billing/billing.calc";
-import { SERVICE_KIND_LABELS, type CatalogService, type ServiceKind } from "@backend/features/catalog/catalog.types";
-import { primaryButtonClass, fieldLabelsClass, inputClass, selectClass } from "@/components/forms/styles";
-
-type Filter = "all" | ServiceKind;
-
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "service", label: "Dental services" },
-  { id: "product", label: "Medicines and products" },
-];
+import { BILLING_ENABLED } from "@backend/config/features";
+import { restoreDefaultPriceListAction } from "@backend/features/catalog/catalog.controller";
+import { SERVICE_KINDS } from "@backend/features/catalog/catalog.schema";
+import { SC_PWD_DISCOUNT_RATE, VAT_RATE } from "@backend/features/billing/billing.calc";
+import { SERVICE_KIND_LABELS, TAX_CLASS_LABELS, type CatalogService, type ServiceKind } from "@backend/features/catalog/catalog.types";
+import type { KeyedEntry } from "@backend/lib/keyed-list";
+import { ServiceForm, hhmm } from "./service-form";
 
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
+const PERCENT = 100;
+const UNCATEGORIZED = "__none";
+const ALL = "all";
 
-const rowButton = "h-8 rounded-full px-3 text-[13px] disabled:opacity-50";
+type SortKey = "name" | "category" | "price" | "duration";
+type Status = "all" | "active" | "inactive";
 
-export function PriceList({ services, canEdit, vatRegistered }: { services: CatalogService[]; canEdit: boolean; vatRegistered: boolean }) {
+// Without billing the Price, HMO and Tax columns are left out.
+const COLUMNS = BILLING_ENABLED
+  ? "grid grid-cols-[minmax(190px,1.8fr)_minmax(130px,1fr)_100px_100px_70px_50px_90px_80px_70px] items-center gap-2.5"
+  : "grid grid-cols-[minmax(190px,1.8fr)_minmax(130px,1fr)_110px_70px_80px_70px] items-center gap-2.5";
+const pillButton = "h-8 rounded-full border bg-white px-3 text-xs disabled:opacity-50";
+const filterControl = "h-9 rounded-full border border-[#D5DCE5] bg-white px-3 text-[13px] text-[#0E2A47] outline-none focus-visible:border-[#1D5296]";
+
+interface PriceListProps {
+  services: CatalogService[];
+  categories: KeyedEntry[];
+  canEdit: boolean;
+  vatRegistered: boolean;
+}
+
+export function PriceList({ services, categories, canEdit, vatRegistered }: PriceListProps) {
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>("all");
+  const categoryLabel = useMemo(() => new Map(categories.map((c) => [c.key, c.label])), [categories]);
   const [editing, setEditing] = useState<CatalogService | "new" | null>(null);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [removing, startRemove] = useTransition();
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState(ALL);
+  const [kind, setKind] = useState<ServiceKind | typeof ALL>(ALL);
+  const [hmo, setHmo] = useState<"all" | "yes" | "no">("all");
+  const [status, setStatus] = useState<Status>("active");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "category", desc: false });
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [busy, startBusy] = useTransition();
 
-  const shown = services.filter((s) => filter === "all" || s.kind === filter);
-  const countFor = (id: Filter) => (id === "all" ? services.length : services.filter((s) => s.kind === id).length);
+  const labelFor = (s: CatalogService) => (s.kind === "service" ? ((s.categoryKey && categoryLabel.get(s.categoryKey)) ?? "Uncategorized") : "—");
+  // Category order follows the clinic's managed list, so sorting by category matches how staff arranged it.
+  const categoryRank = new Map(categories.map((c, i) => [c.key, i]));
 
-  const remove = (service: CatalogService) =>
-    startRemove(async () => {
-      const result = await archiveServiceAction(service.id);
-      if (!result.success) {
-        toast.error(result.error.message);
-        return;
-      }
-      toast.success(`${service.name}: ${result.message ?? "removed."}`);
-      setConfirmingId(null);
+  const shown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const rows = services.filter(
+      (s) =>
+        (!needle || s.name.toLowerCase().includes(needle) || (s.description ?? "").toLowerCase().includes(needle)) &&
+        (category === ALL || (category === UNCATEGORIZED ? s.kind === "service" && !(s.categoryKey && categoryLabel.has(s.categoryKey)) : s.categoryKey === category)) &&
+        (kind === ALL || s.kind === kind) &&
+        (hmo === "all" || s.hmoCoverable === (hmo === "yes")) &&
+        (status === "all" || s.active === (status === "active")),
+    );
+    const value = (s: CatalogService): string | number => {
+      if (sort.key === "price") return s.price;
+      if (sort.key === "duration") return s.durationMinutes ?? -1;
+      if (sort.key === "category") return s.kind !== "service" ? 1e6 : (s.categoryKey && categoryRank.get(s.categoryKey)) ?? 1e5;
+      return s.name.toLowerCase();
+    };
+    return [...rows].sort((a, b) => {
+      const [x, y] = [value(a), value(b)];
+      const order = x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name);
+      return sort.desc ? -order : order;
+    });
+    // categoryRank is derived from categories, already a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, query, category, kind, hmo, status, sort, categoryLabel, categories]);
+
+  const run = (task: () => Promise<{ success: boolean; message?: string; error?: { message: string } }>, after?: () => void) =>
+    startBusy(async () => {
+      const result = await task();
+      if (!result.success) return void toast.error(result.error?.message ?? "Something went wrong.");
+      if (result.message) toast.success(result.message);
+      after?.();
       router.refresh();
     });
 
-  const closeForm = () => {
-    setEditing(null);
-    router.refresh();
+  const toggleSort = (key: SortKey) => setSort((s) => ({ key, desc: s.key === key ? !s.desc : false }));
+  const filtered = query || category !== ALL || kind !== ALL || hmo !== "all" || status !== "active";
+  const clearFilters = () => {
+    setQuery("");
+    setCategory(ALL);
+    setKind(ALL);
+    setHmo("all");
+    setStatus("active");
   };
 
+  const sortHeader = (id: SortKey, label: string) => (
+    <button type="button" onClick={() => toggleSort(id)} aria-label={`Sort by ${label.toLowerCase()}`} className="inline-flex items-center gap-1 uppercase">
+      {label}
+      {sort.key === id ? sort.desc ? <ArrowDown className="size-3" aria-hidden /> : <ArrowUp className="size-3" aria-hidden /> : null}
+    </button>
+  );
+
   return (
-    <section aria-label="Services and prices" className="glass-card flex min-w-0 flex-col gap-4 rounded-[24px] p-5 sm:p-6">
+    <section aria-label={BILLING_ENABLED ? "Services and prices" : "Services"} className="glass-card flex min-w-0 flex-col gap-3.5 rounded-[24px] p-[22px] max-[720px]:p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex max-w-2xl flex-col gap-1">
-          <h2 className="text-xl font-normal">Services &amp; prices</h2>
-          <p className="text-[13px] text-[#5E6B7E]">
-            The price list used on every sales invoice and at checkout.{" "}
-            {vatRegistered
-              ? `Prices are before VAT; ${VAT_RATE * 100}% VAT is added on the invoice, except for senior citizens and PWDs.`
-              : "The clinic is not VAT-registered, so no VAT is added."}{" "}
-            Changes apply to new invoices straight away.
-          </p>
+        <div className="flex flex-[1_1_320px] flex-col gap-1">
+          {BILLING_ENABLED ? (
+            <>
+              <h2 className="text-base font-semibold">Services &amp; prices</h2>
+              <p className="text-xs leading-[1.5] text-[#46566B]">
+                The price list used for bookings, checkout and every sales invoice. Changing a price never changes past invoices. Which dentists perform each service is set per dentist in Team &amp; roles.{" "}
+                {vatRegistered
+                  ? `VAT-able prices include ${VAT_RATE * PERCENT}% VAT; VAT-exempt items carry none. Senior citizens and PWDs get VAT removed and their ${SC_PWD_DISCOUNT_RATE * PERCENT}% discount at checkout.`
+                  : "The clinic is not VAT-registered, so the price here is what the patient pays."}
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-base font-semibold">Services</h2>
+              <p className="text-xs leading-[1.5] text-[#46566B]">
+                The list of services used for bookings and the patient booking page. Which dentists perform each service is set per dentist in Team &amp; roles.
+              </p>
+            </>
+          )}
         </div>
-        {canEdit && editing === null ? (
-          <button type="button" onClick={() => setEditing("new")} className={primaryButtonClass}>
-            + Add service
+        {canEdit ? (
+          <button type="button" onClick={() => setEditing("new")} className="fill-orange h-[42px] rounded-full px-[18px] text-[13px] font-semibold text-[#0E2A47] hover:brightness-105">
+            {BILLING_ENABLED ? "+ Add service or item" : "+ Add service"}
           </button>
         ) : null}
       </div>
 
-      {editing ? <ServiceForm key={editing === "new" ? "new" : editing.id} service={editing === "new" ? null : editing} onDone={closeForm} onCancel={() => setEditing(null)} /> : null}
-
-      <div role="group" aria-label="Filter the price list" className="flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={filter === f.id}
-            onClick={() => setFilter(f.id)}
-            className={cn(
-              "h-[34px] rounded-full border px-3.5 text-[13px]",
-              filter === f.id ? "border-[#1D5296] bg-[#1D5296] text-white" : "border-[#D5DCE5] bg-white text-[#46566B]",
-            )}
-          >
-            {f.label} · {countFor(f.id)}
+      <div role="search" aria-label="Find services" className="flex flex-wrap items-center gap-2">
+        <label className="relative flex min-w-[220px] flex-[1_1_220px] items-center">
+          <Search className="pointer-events-none absolute left-3 size-4 text-[#5E6B7E]" aria-hidden />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={BILLING_ENABLED ? "Search services and items" : "Search services"} aria-label={BILLING_ENABLED ? "Search services and items" : "Search services"} className={cn(filterControl, "w-full pl-9")} />
+        </label>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Service category" className={filterControl}>
+          <option value={ALL}>All service categories</option>
+          {categories.map((c) => (
+            <option key={c.key} value={c.key}>
+              {c.label}
+              {c.active ? "" : " (off)"}
+            </option>
+          ))}
+          <option value={UNCATEGORIZED}>Uncategorized</option>
+        </select>
+        <select value={kind} onChange={(e) => setKind(e.target.value as ServiceKind | typeof ALL)} aria-label="Type" className={filterControl}>
+          {BILLING_ENABLED ? (
+            <>
+              <option value={ALL}>All types</option>
+              {SERVICE_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {SERVICE_KIND_LABELS[k]}
+                </option>
+              ))}
+            </>
+          ) : (
+            <option value={ALL}>{SERVICE_KIND_LABELS.service}</option>
+          )}
+        </select>
+        {BILLING_ENABLED ? (
+          <select value={hmo} onChange={(e) => setHmo(e.target.value as "all" | "yes" | "no")} aria-label="HMO eligibility" className={filterControl}>
+            <option value="all">HMO: any</option>
+            <option value="yes">HMO eligible</option>
+            <option value="no">Not HMO eligible</option>
+          </select>
+        ) : null}
+        <select value={status} onChange={(e) => setStatus(e.target.value as Status)} aria-label="Status" className={filterControl}>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+          <option value="all">Any status</option>
+        </select>
+        {filtered ? (
+          <button type="button" onClick={clearFilters} className="text-[13px] text-[#1D5296] underline underline-offset-[3px]">
+            Clear
           </button>
-        ))}
+        ) : null}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-[#E3E7ED] text-left text-xs text-[#5E6B7E]">
-              <th className="py-2 pr-3 font-normal">Service or item</th>
-              <th className="py-2 pr-3 font-normal">Type</th>
-              <th className="py-2 pr-3 font-normal">HMO</th>
-              <th className="py-2 pr-3 text-right font-normal">Price</th>
-              {vatRegistered ? <th className="py-2 pr-3 text-right font-normal">With {VAT_RATE * 100}% VAT</th> : null}
-              {canEdit ? <th className="py-2 font-normal"><span className="sr-only">Actions</span></th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((s) => {
-              const isEditing = editing !== null && editing !== "new" && editing.id === s.id;
-              const isConfirming = confirmingId === s.id;
-              return (
-                <tr key={s.id} className={cn("border-b border-[#EDF0F4]", isEditing && "bg-[#EEF3FA]", isConfirming && "bg-[#FDF0EE]")}>
-                  <td className="py-2.5 pr-3">{s.name}</td>
-                  <td className="py-2.5 pr-3 text-[#46566B]">{SERVICE_KIND_LABELS[s.kind]}</td>
-                  <td className="py-2.5 pr-3 text-[#46566B]">{s.hmoCoverable ? "Yes" : "No"}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{peso.format(s.price)}</td>
-                  {vatRegistered ? <td className="py-2.5 pr-3 text-right tabular-nums">{peso.format(round2(s.price * (1 + VAT_RATE)))}</td> : null}
-                  {canEdit ? (
-                    <td className="py-2.5 text-right whitespace-nowrap">
-                      {isConfirming ? (
-                        <>
-                          <button type="button" disabled={removing} onClick={() => remove(s)} className={cn(rowButton, "bg-[#B3261E] text-white")}>
-                            Remove
-                          </button>{" "}
-                          <button type="button" disabled={removing} onClick={() => setConfirmingId(null)} className={cn(rowButton, "border border-[#D5DCE5] bg-white")}>
-                            Keep
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button type="button" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)} className={cn(rowButton, "border border-[#D5DCE5] bg-white")}>
-                            Edit
-                          </button>{" "}
-                          <button type="button" aria-label={`Remove ${s.name}`} onClick={() => setConfirmingId(s.id)} className={cn(rowButton, "text-[#B3261E] hover:bg-[#FDF0EE]")}>
-                            Remove
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {shown.length === 0 ? <p className="py-6 text-center text-sm text-[#5E6B7E]">Nothing on the price list here yet.</p> : null}
+        <div role="table" aria-label={BILLING_ENABLED ? "Price list" : "Services"} aria-rowcount={shown.length + 1} className={cn("flex flex-col", BILLING_ENABLED ? "min-w-[1040px]" : "min-w-[720px]")}>
+          <div role="row" className={cn(COLUMNS, "border-b-[1.5px] border-[#0E2A47] px-1 py-2 text-[11px] tracking-[0.06em] text-[#5E6B7E]")}>
+            <span role="columnheader">
+              {sortHeader("name", BILLING_ENABLED ? "Service or item" : "Service")}
+            </span>
+            <span role="columnheader">
+              {sortHeader("category", "Service Category")}
+            </span>
+            <span role="columnheader" className="uppercase">Type</span>
+            {BILLING_ENABLED ? (
+              <span role="columnheader" className="text-right">
+                {sortHeader("price", "Price")}
+              </span>
+            ) : null}
+            <span role="columnheader">
+              {sortHeader("duration", "Time")}
+            </span>
+            {BILLING_ENABLED ? (
+              <>
+                <span role="columnheader" className="uppercase">HMO</span>
+                <span role="columnheader" className="uppercase">Tax</span>
+              </>
+            ) : null}
+            <span role="columnheader" className="uppercase">Status</span>
+            <span role="columnheader">
+              <span className="sr-only">Actions</span>
+            </span>
+          </div>
+          {shown.map((s) => (
+            <div role="row" key={s.id} className={cn(COLUMNS, "border-b border-[#EDF0F4] px-1 py-2", !s.active && "text-[#5E6B7E]")}>
+              <span role="cell" className="flex min-w-0 flex-col text-sm">
+                <span className="[overflow-wrap:anywhere]">{s.name}</span>
+                {s.description ? <span className="line-clamp-1 text-[11px] text-[#5E6B7E]">{s.description}</span> : null}
+              </span>
+              <span role="cell" className="text-xs text-[#46566B]">{labelFor(s)}</span>
+              <span role="cell" className="text-xs text-[#46566B]">
+                {SERVICE_KIND_LABELS[s.kind]}
+                {s.kind === "service" && !s.bookable ? <span className="block text-[11px] text-[#7A4300]">Not bookable</span> : null}
+              </span>
+              {BILLING_ENABLED ? (
+                <span role="cell" className="text-right text-sm tabular-nums">
+                  {s.price > 0 ? peso.format(s.price) : <Pill tone="amber">Price needed</Pill>}
+                </span>
+              ) : null}
+              <span role="cell" className="text-[13px] tabular-nums">{s.durationMinutes ? hhmm(s.durationMinutes) : "—"}</span>
+              {BILLING_ENABLED ? (
+                <>
+                  <span role="cell" className="text-xs text-[#46566B]">{s.hmoCoverable ? "Yes" : "No"}</span>
+                  <span role="cell" className="text-xs text-[#46566B]">{vatRegistered ? TAX_CLASS_LABELS[s.taxClass] : "Non-VAT"}</span>
+                </>
+              ) : null}
+              <span role="cell">{s.active ? <Pill tone="green">Active</Pill> : <Pill tone="muted">Inactive</Pill>}</span>
+              <span role="cell" className="flex justify-end gap-1.5">
+                {canEdit ? (
+                  <button type="button" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)} className={cn(pillButton, "border-[#D5DCE5] text-[#0E2A47] hover:bg-[#F4F6F9]")}>
+                    Edit
+                  </button>
+                ) : null}
+              </span>
+            </div>
+          ))}
+          {shown.length === 0 ? (
+            <p className="py-8 text-center text-sm text-[#5E6B7E]">{services.length ? "Nothing matches these filters." : BILLING_ENABLED ? "Nothing on the price list yet. Add a service or item to start." : "No services yet. Add a service to start."}</p>
+          ) : null}
+        </div>
       </div>
 
-      <p className="text-xs text-[#5E6B7E]">
-        {services.length} services and items on the price list.{canEdit ? " Removed items stay on past invoices." : " Only people with full Settings access can change prices."}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5E6B7E]">
+        <span>
+          Showing {shown.length} of {services.length} {BILLING_ENABLED ? "services and items" : "services"} · {BILLING_ENABLED ? "items" : "services"} with history are deactivated, never deleted
+          {canEdit ? "" : BILLING_ENABLED ? " · only people with full Settings access can change prices" : " · only people with full Settings access can change services"}
+        </span>
+        {!canEdit || !BILLING_ENABLED ? null : confirmRestore ? (
+          <span className="flex flex-wrap items-center gap-2">
+            Reset the standard items to their default prices? Your own items and categories stay.
+            <button type="button" disabled={busy} onClick={() => run(restoreDefaultPriceListAction, () => setConfirmRestore(false))} className={cn(pillButton, "border-[#0E2A47] bg-[#0E2A47] text-white")}>
+              {busy ? "Restoring…" : "Restore"}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setConfirmRestore(false)} className={cn(pillButton, "border-[#D5DCE5] text-[#0E2A47]")}>
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button type="button" onClick={() => setConfirmRestore(true)} className="text-[#1D5296] underline underline-offset-[3px]">
+            Restore the default price list
+          </button>
+        )}
+      </div>
+
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === "new" ? (BILLING_ENABLED ? "Add a service or item" : "Add a service") : editing ? `Edit ${editing.name}` : ""} className="w-[min(680px,calc(100vw-24px))]">
+        {editing ? (
+          <ServiceForm
+            key={editing === "new" ? "new" : editing.id}
+            service={editing === "new" ? null : editing}
+            categories={categories}
+            vatRegistered={vatRegistered}
+            onDone={() => {
+              setEditing(null);
+              router.refresh();
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : null}
+      </Modal>
     </section>
-  );
-}
-
-function ServiceForm({ service, onDone, onCancel }: { service: CatalogService | null; onDone: () => void; onCancel: () => void }) {
-  const { form, onSubmit, isPending } = useActionForm({
-    schema: serviceInputSchema,
-    defaultValues: service
-      ? { name: service.name, price: String(service.price), kind: service.kind, hmoCoverable: service.hmoCoverable }
-      : { name: "", price: "", kind: "service", hmoCoverable: false },
-    action: (values) => (service ? updateServiceAction(service.id, values) : createServiceAction(values)),
-    onSuccess: onDone,
-  });
-
-  return (
-    <form onSubmit={onSubmit} noValidate aria-label={service ? `Edit ${service.name}` : "Add a service or item"} className="flex flex-col gap-4 rounded-2xl bg-[#F4F6F9]/80 p-4">
-      <span className="text-[15px] font-medium">{service ? `Edit ${service.name}` : "Add a service or item"}</span>
-      <FormRootError form={form} />
-      <div className={cn("grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]", fieldLabelsClass)}>
-        <FormTextField form={form} name="name" label="Service or item name" placeholder="e.g. Fluoride varnish application" autoComplete="off" className={inputClass} />
-        <FormTextField form={form} name="price" label="Price before VAT (₱)" inputMode="decimal" placeholder="e.g. 1500" autoComplete="off" className={inputClass} />
-        <label className="flex flex-col gap-2 text-sm text-[#46566B]">
-          Type
-          <select className={selectClass} {...form.register("kind")}>
-            <option value="service">{SERVICE_KIND_LABELS.service}</option>
-            <option value="product">{SERVICE_KIND_LABELS.product}</option>
-          </select>
-        </label>
-      </div>
-      <label className="flex items-center gap-2 text-sm text-[#46566B]">
-        <input type="checkbox" className="size-4 accent-[#1D5296]" {...form.register("hmoCoverable")} />
-        HMO can cover it
-      </label>
-      <div className="flex flex-wrap gap-3">
-        <SubmitButton pending={isPending} pendingLabel="Saving…" className={primaryButtonClass}>
-          {service ? "Save changes" : "Add to price list"}
-        </SubmitButton>
-        <button type="button" onClick={onCancel} className="h-12 rounded-full border border-[#D5DCE5] bg-white px-6 text-[15px]">
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }

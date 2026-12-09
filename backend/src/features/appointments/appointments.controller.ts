@@ -3,14 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
 import { requireAuth } from "@backend/lib/authorization";
-import { bookAppointment, cancelAppointment, changeAppointmentStatus, getOpenSlots, rescheduleAppointment } from "./appointments.service";
-import type { AppointmentStatus, BookAppointmentInput, CalendarAppointment, RescheduleAppointmentInput } from "./appointments.types";
+import { bookAppointment, cancelAppointment, changeAppointmentStatus, getOpenDays, getOpenSlots, rescheduleAppointment } from "./appointments.service";
+import type { AppointmentStatus, BookAppointmentInput, CalendarAppointment, OpenDay, RescheduleAppointmentInput } from "./appointments.types";
 
 // Appointments also show on patient files and the dashboard.
 const revalidate = () => revalidatePath("/", "layout");
 
 export async function getOpenSlotsAction(query: { dentistId: string; date: string; durationMinutes: number; excludeAppointmentId?: string }): Promise<ActionResult<number[]>> {
   return runAction(async () => getOpenSlots(await requireAuth(), query));
+}
+
+export async function getOpenDaysAction(query: { dentistId: string; month: string; durationMinutes: number; excludeAppointmentId?: string }): Promise<ActionResult<OpenDay[]>> {
+  return runAction(async () => getOpenDays(await requireAuth(), query));
 }
 
 export async function bookAppointmentAction(input: BookAppointmentInput): Promise<ActionResult<{ id: string }>> {
@@ -29,9 +33,9 @@ export async function rescheduleAppointmentAction(id: string, input: RescheduleA
   }, "Appointment moved.");
 }
 
-export async function changeAppointmentStatusAction(id: string, status: Exclude<AppointmentStatus, "booked" | "cancelled">): Promise<ActionResult<CalendarAppointment>> {
+export async function changeAppointmentStatusAction(id: string, status: Exclude<AppointmentStatus, "booked" | "cancelled">, note?: string): Promise<ActionResult<CalendarAppointment>> {
   return runAction(async () => {
-    const updated = await changeAppointmentStatus(await requireAuth(), id, { status });
+    const updated = await changeAppointmentStatus(await requireAuth(), id, { status, note });
     revalidate();
     return updated;
   });

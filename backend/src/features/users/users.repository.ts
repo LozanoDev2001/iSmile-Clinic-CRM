@@ -18,6 +18,7 @@ export const teamMemberSelect = {
   clinicId: true,
   userRoles: { select: { role: { select: { code: true } } }, take: 1 },
   securitySessions: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+  dentistProfile: { select: { bookable: true, _count: { select: { services: true } } } },
 } as const satisfies Prisma.UserSelect;
 
 export type TeamMemberRow = Prisma.UserGetPayload<{ select: typeof teamMemberSelect }>;
@@ -28,6 +29,25 @@ const toGrants = (rows: { permission: { resource: string; action: string } }[]):
 export const usersRepository = {
   listTeam(clinicId: string) {
     return prisma.user.findMany({ where: { clinicId }, select: teamMemberSelect, orderBy: { fullName: "asc" } });
+  },
+
+  /** One page of the directory, filtered and searched in the database; uses users_clinic_name_idx for the order. */
+  searchTeam(clinicId: string, filter: { q: string; statuses: UserStatus[] | null; roles: Role[]; skip: number; take: number }) {
+    const text = filter.q ? [{ fullName: { contains: filter.q } }, { email: { contains: filter.q } }, { jobTitle: { contains: filter.q } }] : [];
+    const roles = filter.roles.length ? [{ userRoles: { some: { role: { code: { in: filter.roles } } } } }] : [];
+    const search = [...text, ...roles];
+    return prisma.user.findMany({
+      where: { clinicId, ...(filter.statuses ? { status: { in: filter.statuses } } : {}), ...(search.length ? { OR: search } : {}) },
+      select: teamMemberSelect,
+      orderBy: [{ fullName: "asc" }, { id: "asc" }],
+      skip: filter.skip,
+      take: filter.take,
+    });
+  },
+
+  /** Accounts per stored status, counted in the database. */
+  statusCounts(clinicId: string) {
+    return prisma.user.groupBy({ by: ["status"], where: { clinicId }, _count: true });
   },
 
   /** Member plus their role grants and allow/deny overrides. */
@@ -115,16 +135,18 @@ export const usersRepository = {
     return tx.user.update({ where: { id }, data: { status }, select: { id: true } });
   },
 
-  recentAudit(where: Prisma.AuditLogWhereInput, take: number) {
+  /** Newest first; `afterId` continues after the last row of the previous page. Uses audit_clinic_time_idx. */
+  auditPage(where: Prisma.AuditLogWhereInput, take: number, afterId: bigint | null) {
     return prisma.auditLog.findMany({
       where,
       select: { id: true, action: true, actorId: true, entityId: true, afterData: true, occurredAt: true },
-      orderBy: { occurredAt: "desc" },
+      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       take,
+      ...(afterId === null ? {} : { cursor: { id: afterId }, skip: 1 }),
     });
   },
 
-  names(ids: string[]) {
-    return prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } });
+  names(clinicId: string, ids: string[]) {
+    return prisma.user.findMany({ where: { clinicId, id: { in: ids } }, select: { id: true, fullName: true } });
   },
 };

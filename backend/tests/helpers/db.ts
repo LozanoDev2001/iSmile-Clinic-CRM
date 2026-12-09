@@ -7,11 +7,21 @@ import { seedAccessModel } from "../../prisma/seed-access";
  */
 export async function resetDatabase(prisma: PrismaClient) {
   await prisma.auditLog.deleteMany();
+  await prisma.notification.deleteMany();
+  await prisma.notificationPreference.deleteMany();
   await prisma.rateLimit.deleteMany();
   await prisma.passwordToken.deleteMany();
   await prisma.securitySession.deleteMany();
   await prisma.userPermissionOverride.deleteMany();
+  await prisma.dentistService.deleteMany();
+  await prisma.dentistProfile.deleteMany();
   await prisma.userRole.deleteMany();
+  await prisma.leadActivity.deleteMany();
+  await prisma.lead.deleteMany();
+  await prisma.treatmentItem.deleteMany();
+  await prisma.treatmentPlan.deleteMany();
+  await prisma.appointment.deleteMany();
+  await prisma.service.deleteMany();
   await prisma.patient.deleteMany();
   await prisma.contact.deleteMany();
   await prisma.user.deleteMany();

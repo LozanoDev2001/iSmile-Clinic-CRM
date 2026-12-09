@@ -2,6 +2,7 @@ export {
   CLINIC_TIME_ZONE,
   CLINIC_UTC_OFFSET,
   addDays,
+  addMonths,
   ageFrom,
   clinicDateOf,
   clinicInstant,

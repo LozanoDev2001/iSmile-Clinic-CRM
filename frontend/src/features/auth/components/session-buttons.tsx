@@ -1,10 +1,9 @@
 "use client";
 
 import { useTransition } from "react";
-import { LogOut, ShieldOff } from "lucide-react";
-import { toast } from "sonner";
+import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { logoutAction, revokeAllSessionsAction } from "@backend/features/auth/auth.controller";
+import { logoutAction } from "@backend/features/auth/auth.controller";
 
 export function LogoutButton() {
   const [pending, startTransition] = useTransition();
@@ -18,25 +17,6 @@ export function LogoutButton() {
     >
       <LogOut data-icon="inline-start" />
       {pending ? "Signing out…" : "Sign out"}
-    </Button>
-  );
-}
-
-export function RevokeSessionsButton() {
-  const [pending, startTransition] = useTransition();
-  return (
-    <Button
-      variant="destructive"
-      disabled={pending}
-      onClick={() =>
-        startTransition(async () => {
-          const result = await revokeAllSessionsAction();
-          if (result && !result.success) toast.error(result.error.message);
-        })
-      }
-    >
-      <ShieldOff data-icon="inline-start" />
-      {pending ? "Signing out everywhere…" : "Sign out of all devices"}
     </Button>
   );
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { isRole } from "@backend/config/permissions";
 import { SECURITY } from "@backend/config/security";
 import { signInRulesFrom } from "@backend/features/settings/settings.types";
@@ -7,13 +8,14 @@ import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { logSecurityEvent } from "@backend/lib/logging/logger";
 import { prisma } from "@backend/lib/prisma";
+import { notifyNow, NotificationOutbox } from "@backend/features/notifications/notifications.service";
 import { generateToken, hashPassword, verifyPassword } from "@backend/lib/security/password";
 import { rateLimitKey, rateLimiter } from "@backend/lib/security/rate-limit";
 import type { AuthUser } from "@backend/lib/authorization";
 import { loginSchema } from "./login.schema";
-import { changePasswordSchema, updateProfileSchema } from "./password.schema";
+import { changePasswordSchema, profilePhotoSchema, updateProfileSchema } from "./password.schema";
 import { authRepository } from "./auth.repository";
-import type { ChangePasswordInput, CredentialsResult, ProfileDto, StartedSession, UpdateProfileInput } from "./auth.types";
+import type { ChangePasswordInput, CredentialsResult, MyAccount, ProfileDto, ProfilePhotoInput, StartedSession, UpdateProfileInput } from "./auth.types";
 
 /** Audit actions after which the wrong-password count starts again. */
 const LOCK_RESET_ACTIONS = [AUDIT_ACTIONS.LOGIN_SUCCEEDED, AUDIT_ACTIONS.USER_UNLOCKED, AUDIT_ACTIONS.PASSWORD_RESET_COMPLETED];
@@ -63,15 +65,18 @@ export async function verifyCredentials(raw: unknown, ipAddress: string): Promis
   return { ok: true, user: { id: user.id, email: user.email, name: user.fullName, role: role as AuthUser["role"] } };
 }
 
-async function lockOnRepeatedFailures(user: { id: string; clinicId: string; clinic: { settings: unknown } }) {
+async function lockOnRepeatedFailures(user: { id: string; fullName: string; clinicId: string; clinic: { settings: unknown } }) {
   if (!signInRulesFrom(user.clinic.settings).lockAfterFailedLogins) return;
   const failures = await authRepository.countRecentFailedLogins(user.id, AUDIT_ACTIONS.LOGIN_FAILED, LOCK_RESET_ACTIONS);
   if (failures < SECURITY.accountLock.maxFailedLogins) return;
+  const outbox = new NotificationOutbox();
   await prisma.$transaction(async (tx) => {
     await authRepository.setStatus(user.id, "suspended", tx);
     await authRepository.revokeUserSessions(user.id, tx);
     await audit({ action: AUDIT_ACTIONS.USER_LOCKED, resourceType: "user", resourceId: user.id, clinicId: user.clinicId }, tx);
+    await outbox.notify(tx, "team.account_locked", { userId: user.id, userName: user.fullName }, { clinicId: user.clinicId, actorId: null });
   });
+  outbox.publish();
   logSecurityEvent("account_locked", { userId: user.id });
 }
 
@@ -95,11 +100,14 @@ export async function changePassword(user: AuthUser, input: ChangePasswordInput)
   }
 
   const passwordHash = await hashPassword(data.newPassword);
+  const outbox = new NotificationOutbox();
   await prisma.$transaction(async (tx) => {
     await authRepository.setPassword(user.id, passwordHash, tx);
     await authRepository.invalidateUserTokens(user.id, tx);
     await audit({ action: AUDIT_ACTIONS.PASSWORD_CHANGED, resourceType: "user", resourceId: user.id, actorId: user.id, clinicId: user.clinicId }, tx);
+    await outbox.notify(tx, "security.password_changed", { userId: user.id }, { clinicId: user.clinicId, actorId: user.id });
   });
+  outbox.publish();
 }
 
 export async function updateProfile(user: AuthUser, input: UpdateProfileInput): Promise<ProfileDto> {
@@ -114,6 +122,26 @@ export async function updateProfile(user: AuthUser, input: UpdateProfileInput): 
     metadata: { changedFields: ["name"] },
   });
   return { name: updated.fullName };
+}
+
+/** The signed-in user's photo; cached so the layout and dashboard share one lookup per request. */
+export const getMyPhoto = cache(async (user: AuthUser): Promise<string | null> => (await authRepository.findPhoto(user.id))?.photo ?? null);
+
+/** Every signed-in user may read their own account summary; nothing here needs a permission. */
+export function getMyAccount(user: AuthUser): Promise<MyAccount> {
+  return authRepository.accountSummary(user.id, user.sessionId);
+}
+
+/** Sets or removes (null) the signed-in user's own profile photo. */
+export async function updateProfilePhoto(user: AuthUser, input: ProfilePhotoInput): Promise<void> {
+  const { photo } = profilePhotoSchema.parse(input);
+  await prisma.$transaction(async (tx) => {
+    await authRepository.updatePhoto(user.id, photo, tx);
+    await audit(
+      { action: AUDIT_ACTIONS.PROFILE_PHOTO_UPDATED, resourceType: "user", resourceId: user.id, actorId: user.id, clinicId: user.clinicId, metadata: { removed: photo === null } },
+      tx,
+    );
+  });
 }
 
 /** Ends the current session only. */
@@ -131,4 +159,5 @@ export async function revokeAllSessions(user: AuthUser): Promise<void> {
 export async function revokeAllSessionsFor(user: { id: string; clinicId: string }, actorId: string): Promise<void> {
   await authRepository.revokeUserSessions(user.id);
   await audit({ action: AUDIT_ACTIONS.SESSIONS_REVOKED, resourceType: "user", resourceId: user.id, actorId, clinicId: user.clinicId });
+  await notifyNow("security.sessions_revoked", { userId: user.id, byAdmin: actorId !== user.id }, { clinicId: user.clinicId, actorId });
 }

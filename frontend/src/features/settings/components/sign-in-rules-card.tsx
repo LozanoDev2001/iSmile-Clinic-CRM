@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 import { SECURITY } from "@backend/config/security";
 import { updateSignInRulesAction } from "@backend/features/settings/settings.controller";
 import type { SignInRules } from "@backend/features/settings/settings.types";
+import { Switch } from "@/components/shared/switch";
 
 const RULES: { key: keyof SignInRules; title: string; description: string }[] = [
   {
@@ -47,20 +47,7 @@ export function SignInRulesCard({ rules, canEdit }: { rules: SignInRules; canEdi
             <span className="text-[15px]">{rule.title}</span>
             <span className="text-xs text-[#5E6B7E]">{rule.description}</span>
           </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={value[rule.key]}
-            aria-label={rule.title}
-            disabled={!canEdit || pending}
-            onClick={() => toggle(rule.key)}
-            className={cn(
-              "relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-              value[rule.key] ? "bg-[#2E9E63]" : "bg-[#D5DCE5]",
-            )}
-          >
-            <span className={cn("absolute top-0.5 left-0.5 size-6 rounded-full bg-white shadow transition-transform", value[rule.key] && "translate-x-5")} />
-          </button>
+          <Switch checked={value[rule.key]} size="md" label={rule.title} disabled={!canEdit || pending} onChange={() => toggle(rule.key)} />
         </div>
       ))}
       {canEdit ? null : <p className="text-xs text-[#5E6B7E]">Only people with full Settings access can change these.</p>}

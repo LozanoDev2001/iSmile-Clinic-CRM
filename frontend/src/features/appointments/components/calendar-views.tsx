@@ -18,7 +18,10 @@ const byDate = (appointments: CalendarAppointment[], date: string) => appointmen
 /** Day view: one column per dentist on a time grid. */
 export function DayGrid({ state, appointments, dentists, hours }: { state: CalendarState; appointments: CalendarAppointment[]; dentists: NamedRef[]; hours: OpeningHours | undefined }) {
   const day = byDate(appointments, state.date);
-  const columns = [...dentists, ...(day.some((a) => !a.dentist) ? [UNASSIGNED] : [])];
+  // Bookings stay visible when their dentist no longer takes new ones (deactivated, bookings off, role changed).
+  const listed = new Set(dentists.map((d) => d.id));
+  const unlisted = [...new Map(day.flatMap((a) => (a.dentist && !listed.has(a.dentist.id) ? [[a.dentist.id, a.dentist] as const] : []))).values()];
+  const columns = [...dentists, ...unlisted, ...(day.some((a) => !a.dentist) ? [UNASSIGNED] : [])];
   const spans = day.map(minutesOf);
   const open = hours && !hours.closed ? timeToMinutes(hours.open) : DEFAULT_OPEN;
   const close = hours && !hours.closed ? timeToMinutes(hours.close) : DEFAULT_CLOSE;

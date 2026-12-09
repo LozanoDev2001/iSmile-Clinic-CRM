@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DISCOUNT_TYPES } from "./billing.calc";
 
 export const PAYMENT_METHODS = ["cash", "card", "gcash", "maya", "bank_transfer"] as const;
-export const INVOICE_FILTERS = ["all", "unpaid", "paid", "void"] as const;
+export const INVOICE_FILTERS = ["all", "unpaid", "part_paid", "hmo", "paid", "void"] as const;
 export const VOID_REASONS = [
   "Billed to the wrong patient",
   "Wrong service or amount",
@@ -38,6 +38,7 @@ export const checkoutSchema = z
   .object({
     patientId: z.uuid("Choose a patient"),
     appointmentId: z.union([z.uuid(), z.null()]),
+    dentistId: z.union([z.uuid("Choose a dentist from the list"), z.null()]).default(null),
     lines: z
       .array(
         z.object({

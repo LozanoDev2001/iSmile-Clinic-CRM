@@ -6,6 +6,7 @@ import { env } from "@backend/lib/env";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { logger, logSecurityEvent } from "@backend/lib/logging/logger";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
+import { NotificationOutbox } from "@backend/features/notifications/notifications.service";
 import { generateToken, hashPassword, hashToken } from "@backend/lib/security/password";
 import { rateLimitKey, rateLimiter } from "@backend/lib/security/rate-limit";
 import { forgotPasswordSchema, resetPasswordSchema, resetTokenSchema } from "./reset-password.schema";
@@ -104,6 +105,7 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
   }
 
   const passwordHash = await hashPassword(password);
+  const outbox = new NotificationOutbox();
   await prisma.$transaction(async (tx) => {
     if (!(await authRepository.consumeToken(record.id, tx))) {
       throw Errors.validation({ token: [INVALID_LINK] }, INVALID_LINK);
@@ -121,7 +123,10 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
       },
       tx,
     );
+    // Setting a first password from an invitation is expected; a reset of an existing one is not.
+    if (record.purpose !== "invite") await outbox.notify(tx, "security.password_reset", { userId: record.userId }, { clinicId: record.user.clinicId, actorId: record.userId });
   });
+  outbox.publish();
 }
 
 /** Issues an invitation token for a newly created user. Returns the raw token. */

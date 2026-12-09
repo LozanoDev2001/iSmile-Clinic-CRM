@@ -32,7 +32,7 @@ export const DEFAULT_SAVED_REPLIES = [
   },
   {
     title: "Cleaning price",
-    body: "Hi {first_name}! Oral prophylaxis (cleaning) starts at ₱1,300 before VAT. HMO members may be covered. Would you like to book?",
+    body: "Hi {first_name}! Oral prophylaxis (cleaning) starts at ₱1,300, VAT included. HMO members may be covered. Would you like to book?",
   },
   {
     title: "Aftercare: extraction",

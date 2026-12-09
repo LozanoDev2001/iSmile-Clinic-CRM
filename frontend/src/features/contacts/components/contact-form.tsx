@@ -8,6 +8,7 @@ import { CHANNEL_LABELS } from "@/features/patients/format";
 import { createContactAction, updateContactAction } from "@backend/features/contacts/contacts.controller";
 import type { ContactDetail, NewContactInput } from "@backend/features/contacts/contacts.types";
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 const label = "flex flex-col gap-1.5 text-sm text-[#46566B]";
 
@@ -55,7 +56,7 @@ export function ContactForm({ contact, canEdit }: { contact: ContactDetail | nul
           <label className={label}>
             Type
             <select value={form.contactType} onChange={(e) => set({ contactType: e.target.value as FormValues["contactType"] })} className={selectClass}>
-              <option value="partner">Partner (HMO, lab, supplier)</option>
+              <option value="partner">{BILLING_ENABLED ? "Partner (HMO, lab, supplier)" : "Partner (lab, supplier)"}</option>
               <option value="other">Other</option>
             </select>
           </label>

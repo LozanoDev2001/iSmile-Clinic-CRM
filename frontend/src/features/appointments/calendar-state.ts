@@ -19,6 +19,8 @@ export interface CalendarState {
   form?: "new" | "move";
   /** Patient to preselect in the booking form. */
   patient?: string;
+  /** Dentist to preselect in the booking form. */
+  dentist?: string;
 }
 
 export interface CalendarSearchParams {
@@ -29,6 +31,7 @@ export interface CalendarSearchParams {
   appt?: string;
   form?: string;
   patient?: string;
+  dentist?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,6 +49,7 @@ export function parseCalendarState(params: CalendarSearchParams): CalendarState 
     appt: UUID.test(params.appt ?? "") ? params.appt : undefined,
     form: params.form === "new" || params.form === "move" ? params.form : undefined,
     patient: UUID.test(params.patient ?? "") ? params.patient : undefined,
+    dentist: UUID.test(params.dentist ?? "") ? params.dentist : undefined,
   };
 }
 
@@ -59,6 +63,7 @@ export function calendarHref(state: CalendarState, patch: Partial<CalendarState>
   if (next.appt) params.set("appt", next.appt);
   if (next.form) params.set("form", next.form);
   if (next.patient) params.set("patient", next.patient);
+  if (next.dentist) params.set("dentist", next.dentist);
   const qs = params.toString();
   return qs ? `/calendar?${qs}` : "/calendar";
 }
@@ -84,14 +89,15 @@ export function shiftDate(view: CalendarView, date: string, step: -1 | 1): strin
   return target.toISOString().slice(0, 10);
 }
 
-export const STATUS_META: Record<AppointmentStatus, { label: string; card: string; dot: string }> = {
-  booked: { label: "Booked", card: "border-[#D5DCE5] bg-white text-[#0E2A47]", dot: "bg-[#C3CCD8]" },
-  confirmed: { label: "Confirmed", card: "border-[#5088C4] bg-[#E4EEFB] text-[#0E2A47]", dot: "bg-[#5088C4]" },
-  checked_in: { label: "Arrived", card: "border-[#A9C8F0] bg-[#D6ECFA] text-[#0E2A47]", dot: "bg-[#A9C8F0]" },
-  in_progress: { label: "In chair", card: "border-[#F39A1E] bg-[#FDE3BD] text-[#0E2A47]", dot: "bg-[#F39A1E]" },
-  completed: { label: "Completed", card: "border-[#9EDBC0] bg-[#E8F7EF] text-[#0B3D26]", dot: "bg-[#9EDBC0]" },
-  no_show: { label: "No-show", card: "border-[#F9B4AA] bg-[#FDECEA] text-[#5A1308] line-through", dot: "bg-[#F9B4AA]" },
-  cancelled: { label: "Cancelled", card: "border-[#E3E7ED] bg-[#EEF1F5] text-[#5E6B7E] line-through", dot: "bg-[#E3E7ED]" },
+/** One map for every status style: calendar cards, list pills and legends. Labels carry the status, not colour alone. */
+export const STATUS_META: Record<AppointmentStatus, { label: string; card: string; dot: string; pill: string }> = {
+  booked: { label: "Booked", card: "border-[#D5DCE5] bg-white text-[#0E2A47]", dot: "bg-[#C3CCD8]", pill: "bg-[#EEF1F5] text-[#46566B]" },
+  confirmed: { label: "Confirmed", card: "border-[#5088C4] bg-[#E4EEFB] text-[#0E2A47]", dot: "bg-[#5088C4]", pill: "bg-[#1D5296] text-white" },
+  checked_in: { label: "Arrived", card: "border-[#A9C8F0] bg-[#D6ECFA] text-[#0E2A47]", dot: "bg-[#A9C8F0]", pill: "bg-[#D6ECFA] text-[#0E2A47]" },
+  in_progress: { label: "In chair", card: "border-[#F39A1E] bg-[#FDE3BD] text-[#0E2A47]", dot: "bg-[#F39A1E]", pill: "bg-[#F5A524] text-[#0E2A47]" },
+  completed: { label: "Completed", card: "border-[#9EDBC0] bg-[#E8F7EF] text-[#0B3D26]", dot: "bg-[#9EDBC0]", pill: "bg-[#D7F2E5] text-[#0B3D26]" },
+  no_show: { label: "No-show", card: "border-[#F9B4AA] bg-[#FDECEA] text-[#5A1308] line-through", dot: "bg-[#F9B4AA]", pill: "bg-[#FDECEA] text-[#8A1E12]" },
+  cancelled: { label: "Cancelled", card: "border-[#E3E7ED] bg-[#EEF1F5] text-[#5E6B7E] line-through", dot: "bg-[#E3E7ED]", pill: "bg-[#EEF1F5] text-[#5E6B7E]" },
 };
 
 /** Statuses the filter offers (cancelled appointments are never shown). */

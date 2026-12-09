@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { BILLING_ENABLED } from "@backend/config/features";
 import { useRouter } from "next/navigation";
 import { FormRootError, FormTextField } from "@/components/forms/form-field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { fieldLabelsClass, inputClass } from "@/components/forms/styles";
 import { useActionForm } from "@/hooks/use-action-form";
+import { Switch } from "@/components/shared/switch";
 import { cn } from "@/lib/utils";
 import { saveMiaSettingsAction } from "@backend/features/crwdforce/crwdforce.controller";
 import {
@@ -317,14 +319,16 @@ export function MiaSetupForm({
               label="Clinic notes"
               rows={6}
               placeholder={
-                "e.g. Braces consultation is free.\nParking is at the back of the building.\nWe accept Maxicare and Intellicare."
+                BILLING_ENABLED
+                  ? "e.g. Braces consultation is free.\nParking is at the back of the building.\nWe accept Maxicare and Intellicare."
+                  : "e.g. Parking is at the back of the building.\nWe have a play corner for kids."
               }
               error={errors.knowledge?.message}
               {...form.register("knowledge")}
             />
             <p className="-mt-2 text-xs text-[#5E6B7E]">
-              Mia only says what&apos;s written here or in your settings. Prices
-              come from Services &amp; prices.
+              Mia only says what&apos;s written here or in your settings.{" "}
+              {BILLING_ENABLED ? "Prices come from Services & prices." : "She never quotes prices; she offers a consultation instead."}
             </p>
           </section>
         </div>
@@ -344,15 +348,7 @@ export function MiaSetupForm({
                     <span className="text-[15px]">{name}</span>
                     <span className="text-xs text-[#5E6B7E]">{desc}</span>
                   </span>
-                  <span
-                    role="switch"
-                    aria-checked="false"
-                    aria-disabled="true"
-                    aria-label={`${name}, not connected yet`}
-                    className="flex h-7 w-12 items-center rounded-full bg-[#D5DCE5] p-1 opacity-60"
-                  >
-                    <span className="size-5 rounded-full bg-white" />
-                  </span>
+                  <Switch checked={false} size="md" label={`${name}, not connected yet`} />
                 </li>
               ))}
             </ul>

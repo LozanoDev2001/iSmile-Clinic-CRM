@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@backend/generated/prisma/client";
+import { attendedBy, scopeWhere as patientScope } from "@backend/features/patients/patients.repository";
 import type { RecordScope } from "@backend/lib/authorization";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import type {
@@ -10,12 +11,13 @@ import type {
 const INBOX_LIMIT = 100;
 const THREAD_LIMIT = 200;
 
-/** Dentists only see conversations with their own patients. */
-function scopeWhere(scope: RecordScope): Prisma.ConversationWhereInput {
+/** Dentists only see conversations with patients they attend. */
+/** Shared with notifications so a notice about a record is visible exactly when the record is. */
+export function scopeWhere(scope: RecordScope): Prisma.ConversationWhereInput {
   return {
     clinicId: scope.clinicId,
     ...(scope.assigneeId
-      ? { contact: { patient: { primaryDentistId: scope.assigneeId } } }
+      ? { contact: { patient: attendedBy(scope.assigneeId) } }
       : {}),
   };
 }
@@ -122,6 +124,7 @@ export const messagingRepository = {
       where: { AND: [scopeWhere(scope), { id }] },
       select: {
         ...summarySelect,
+        externalRef: true,
         contact: {
           select: {
             id: true,
@@ -192,6 +195,11 @@ export const messagingRepository = {
     });
   },
 
+  /** The patient's contact, when the user may see the patient. */
+  patientContact(scope: RecordScope, patientId: string) {
+    return prisma.patient.findFirst({ where: { AND: [patientScope(scope), { id: patientId }] }, select: { contact: { select: { id: true, phone: true } } } });
+  },
+
   createConversation(
     data: {
       clinicId: string;
@@ -227,6 +235,7 @@ export const messagingRepository = {
       senderUserId: string | null;
       kind: string;
       deliveryStatus: string | null;
+      providerMessageId?: string | null;
       broadcastId?: string | null;
       sentAt?: Date;
     },
@@ -346,7 +355,7 @@ export const messagingRepository = {
       where: {
         clinicId: scope.clinicId,
         status: "active",
-        ...(scope.assigneeId ? { primaryDentistId: scope.assigneeId } : {}),
+        ...(scope.assigneeId ? attendedBy(scope.assigneeId) : {}),
       },
       select: {
         id: true,

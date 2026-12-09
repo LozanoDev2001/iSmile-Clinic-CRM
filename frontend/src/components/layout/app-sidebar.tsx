@@ -7,21 +7,26 @@ import { Menu, X } from "lucide-react";
 import { NAV_MODULES, type NavModule } from "@/config/navigation";
 import { LogoutButton } from "@/features/auth/components/session-buttons";
 import { cn } from "@/lib/utils";
+import { StaffAvatar } from "@/components/shared/staff-avatar";
+import type { NavBadges } from "@backend/features/dashboard/dashboard.types";
 import { NotificationsButton } from "./notifications-button";
 
 const PHONE_PRIMARY = ["dashboard", "patients", "calendar", "messaging"];
 const PHONE_SLOTS = 4;
+const MAX_BADGE = 99;
 
 interface AppSidebarProps {
   allowedKeys: string[];
   userName: string;
   roleLabel: string;
+  photo: string | null;
   /** Page content joined to the right of the rail (e.g. crwdForce's conversations). */
   panel?: ReactNode;
+  /** Pages whose @rail slot fills the panel beside the rail, for this user. */
+  panelPaths: string[];
+  badges: NavBadges;
 }
 
-/** Pages whose @rail slot fills the panel beside the rail. */
-const PANEL_PAGES = ["/crwdforce"];
 
 function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -31,7 +36,10 @@ export function AppSidebar({
   allowedKeys,
   userName,
   roleLabel,
+  photo,
   panel,
+  panelPaths,
+  badges,
 }: AppSidebarProps) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -41,15 +49,11 @@ export function AppSidebar({
     ...modules.filter((m) => !PHONE_PRIMARY.includes(m.key)),
   ].slice(0, PHONE_SLOTS);
   const moreActive = !primary.some((m) => isActive(pathname, m.href));
-  const panelOpen = PANEL_PAGES.includes(pathname);
-  const initial = userName
-    .replace(/^Dr\.?\s*/i, "")
-    .charAt(0)
-    .toUpperCase();
+  const panelOpen = panelPaths.includes(pathname);
 
   return (
     <>
-      <aside className="rail-bg sticky top-3.5 hidden h-[calc(100dvh-28px)] min-h-[560px] shrink-0 overflow-hidden rounded-[30px] text-white md:flex">
+      <aside className="rail-bg sticky top-3.5 hidden h-[calc(100dvh-28px)] min-h-[560px] shrink-0 overflow-hidden rounded-[30px] text-white md:flex print:!hidden">
         <div className="flex w-[88px] shrink-0 flex-col items-center gap-3.5 overflow-y-auto pt-[18px] pb-4 [scrollbar-width:none]">
           <Link
             href="/dashboard"
@@ -65,6 +69,7 @@ export function AppSidebar({
                 key={m.key}
                 module={m}
                 active={isActive(pathname, m.href)}
+                badge={badges[m.key]}
               />
             ))}
           </nav>
@@ -76,9 +81,7 @@ export function AppSidebar({
               className="flex flex-col items-center gap-[3px]"
             >
               <span className="flex size-[46px] rounded-full border-2 border-[#F39A1E] p-[3px]">
-                <span className="grid flex-1 place-items-center rounded-full bg-[#DCEAFB] text-base font-medium text-[#0E2A47]">
-                  {initial}
-                </span>
+                <StaffAvatar name={userName} photo={photo} className="size-full" />
               </span>
               <span className="max-w-[80px] truncate text-[11px] text-[#EAF1FA]">
                 {userName.split(" ").at(-1)}
@@ -103,7 +106,7 @@ export function AppSidebar({
 
       <nav
         aria-label="Main menu"
-        className="fixed inset-x-0 bottom-0 z-40 flex justify-around gap-0.5 bg-[linear-gradient(180deg,#2766B8_0%,#1A4A88_100%)] px-1.5 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 flex justify-around gap-0.5 bg-[linear-gradient(180deg,#2766B8_0%,#1A4A88_100%)] px-1.5 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden print:!hidden [body:has([data-hides-phone-nav])_&]:hidden"
       >
         {primary.map((m) => (
           <PhoneLink
@@ -150,9 +153,7 @@ export function AppSidebar({
             className="relative flex max-h-[80dvh] flex-col gap-3.5 overflow-y-auto rounded-t-[26px] bg-white px-4 pt-[18px] pb-[calc(18px+env(safe-area-inset-bottom))] text-[#0E2A47]"
           >
             <div className="flex items-center gap-3">
-              <span className="grid size-11 place-items-center rounded-full bg-[#DCEAFB] text-[17px] font-medium">
-                {initial}
-              </span>
+              <StaffAvatar name={userName} photo={photo} className="size-11 text-[17px]" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-base font-medium">
                   {userName}
@@ -195,6 +196,15 @@ export function AppSidebar({
                 );
               })}
             </div>
+            {allowedKeys.includes("profile") ? null : (
+              <Link
+                href="/profile"
+                onClick={() => setMoreOpen(false)}
+                className="flex h-[46px] items-center justify-center rounded-full border border-[#D5DCE5] text-sm"
+              >
+                My profile
+              </Link>
+            )}
             <div className="rounded-full border border-[#D5DCE5] text-[#A1301F] [&_button]:h-[46px] [&_button]:justify-center [&_button]:text-[#A1301F]">
               <LogoutButton />
             </div>
@@ -208,9 +218,11 @@ export function AppSidebar({
 function RailLink({
   module: m,
   active,
+  badge,
 }: {
   module: NavModule;
   active: boolean;
+  badge?: number;
 }) {
   return (
     <Link
@@ -220,13 +232,19 @@ function RailLink({
     >
       <span
         className={cn(
-          "grid size-[42px] place-items-center rounded-full border transition-colors",
+          "relative grid size-[42px] place-items-center rounded-full border transition-colors",
           active
             ? "fill-orange border-[#F39A1E] text-[#0E2A47]"
             : "border-[#3A74B6] text-[#EAF1FA] group-hover:bg-white/10",
         )}
       >
         <m.icon className="size-[19px]" strokeWidth={1.8} aria-hidden />
+        {badge ? (
+          <span className="absolute -top-1.5 -right-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-[#1D5296] bg-white px-1 text-[10px] leading-none font-semibold text-[#0E2A47] tabular-nums">
+            {badge > MAX_BADGE ? `${MAX_BADGE}+` : badge}
+            <span className="sr-only"> waiting</span>
+          </span>
+        ) : null}
       </span>
       <span
         className={cn(

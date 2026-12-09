@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Role } from "@backend/config/permissions";
 import type { loginSchema } from "./login.schema";
-import type { changePasswordSchema, updateProfileSchema } from "./password.schema";
+import type { changePasswordSchema, profilePhotoSchema, updateProfileSchema } from "./password.schema";
 import type { forgotPasswordSchema, resetPasswordSchema } from "./reset-password.schema";
 
 // ─── Inputs (derived from the Zod schemas, so types and validation never drift) ─
@@ -9,6 +9,7 @@ import type { forgotPasswordSchema, resetPasswordSchema } from "./reset-password
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type ProfilePhotoInput = z.infer<typeof profilePhotoSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
@@ -34,4 +35,14 @@ export type CredentialsResult =
 
 export interface ProfileDto {
   name: string;
+}
+
+/** The signed-in user's own account facts; role and email come from the session. */
+export interface MyAccount {
+  jobTitle: string | null;
+  staffCode: string | null;
+  /** When the session before this one started; null on a first sign-in. */
+  previousSignInAt: Date | null;
+  /** Unrevoked, unexpired sessions, this one included. */
+  activeSessions: number;
 }

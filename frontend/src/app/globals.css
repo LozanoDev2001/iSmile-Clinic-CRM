@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 /* Full-size auth card (demo spec) on desktop screens tall enough to fit it. */
 @custom-variant desk (@media (min-width: 64rem) and (min-height: 821px));
+/* Screens big enough for a page marked data-fills-viewport (the crwdForce inbox) to fit the window instead of scrolling. */
+@custom-variant inbox (@media (min-width: 85rem) and (min-height: 800px));
 
 @theme inline {
   --color-background: var(--background);
@@ -45,7 +47,8 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  /* 16px, the panel-tile radius used throughout the iSmile demo. */
+  --radius-2xl: 1rem;
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 }
@@ -268,7 +271,7 @@
   }
 }
 
-/* App shell glass theme, ported from iSmile-CRM-Offline-Demo-rev2.html. */
+/* App shell glass theme, ported from iSmile-CRM-Demo-Offline-rev3.html. */
 @utility app-bg {
   background:
     radial-gradient(1100px 620px at 8% -8%, rgba(47, 100, 168, 0.2), transparent 62%),
@@ -276,6 +279,20 @@
     radial-gradient(1000px 760px at 55% 118%, rgba(142, 91, 208, 0.13), transparent 62%),
     linear-gradient(180deg, #eef2f8 0%, #e5ebf4 100%);
   background-attachment: fixed;
+  /* The demo sets 14px text with the font's normal line height, so named text sizes follow suit. */
+  font-size: 14px;
+  line-height: normal;
+  --text-xs--line-height: normal;
+  --text-sm--line-height: normal;
+  --text-base--line-height: normal;
+  --text-lg--line-height: normal;
+  --text-xl--line-height: normal;
+  --text-2xl--line-height: normal;
+}
+@layer base {
+  body {
+    background-color: #e9eef6;
+  }
 }
 @utility glass-card {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.8) 58%, rgba(234, 242, 252, 0.86) 100%);
@@ -289,20 +306,18 @@
   box-shadow: 0 6px 20px rgba(16, 48, 90, 0.06);
 }
 @utility rail-bg {
-  background: linear-gradient(180deg, #2c6cc0 0%, #1d5296 46%, #13325a 100%);
-  box-shadow: 0 18px 40px rgba(19, 50, 90, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-}
-@utility card-blue {
   background: linear-gradient(135deg, #2e70c6 0%, #1d5296 52%, #163f72 100%);
   box-shadow: 0 14px 34px rgba(29, 82, 150, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
+/* The demo's coloured cards are flat fills without elevation. */
+@utility card-blue {
+  background: #1d5296;
+}
 @utility card-navy {
-  background: linear-gradient(135deg, #1e4a7a 0%, #0e2a47 58%, #091d33 100%);
-  box-shadow: 0 14px 34px rgba(14, 42, 71, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: #0e2a47;
 }
 @utility card-amber {
-  background: linear-gradient(135deg, #fcd48c 0%, #f7b556 45%, #f29a2a 100%);
-  box-shadow: 0 14px 34px rgba(243, 154, 30, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  background: #f7b556;
 }
 @utility fill-orange {
   background: linear-gradient(135deg, #f9bc5e 0%, #f39a1e 55%, #e8870c 100%);
@@ -326,4 +341,123 @@
     position: absolute;
     inset: 0;
   }
+}
+
+/* Reports and dashboard PDFs: A4 landscape keeps the desktop layout; only the report prints, in the page's normal flow. */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 6mm 6mm 9mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 8pt;
+      color: #5e6b7e;
+    }
+  }
+  html:has(.report-print),
+  body:has(.report-print) {
+    background: #fff;
+  }
+  /* Anything that is neither the report nor holds it stays off paper, so it can't add a trailing blank page. */
+  body:has(.report-print) *:not(.report-print, .report-print *, :has(.report-print)) {
+    display: none !important;
+  }
+  body:has(.report-print) :has(.report-print) {
+    display: block;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .report-print {
+    gap: 10px;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .report-print *,
+  .report-print *::before,
+  .report-print *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .report-print .gap-4 {
+    gap: 10px;
+  }
+  .report-print .p-5 {
+    padding: 10px;
+  }
+  .report-print .overflow-x-auto {
+    overflow: visible;
+  }
+  /* Charts scroll sideways on screen; on paper their bars shrink to fit the card instead. */
+  .report-print .overflow-x-auto > [style*="min-width"] {
+    min-width: 0 !important;
+  }
+  .report-print [role="tooltip"] {
+    display: none;
+  }
+  .report-card {
+    break-inside: avoid;
+    box-shadow: inset 0 0 0 1px #e3e7ed;
+  }
+  /* The dashboard's frosted cards print as solid white cards with a hairline edge. */
+  .report-print .glass-card {
+    break-inside: avoid;
+    background: #fff;
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 1px #e3e7ed;
+  }
+  .report-print :is(.card-blue, .card-navy, .card-amber, .fill-orange) {
+    break-inside: avoid;
+  }
+  /* Sheets laid out down the page ask for portrait; everything else stays landscape. */
+  @page portrait {
+    size: A4 portrait;
+  }
+  .report-print[data-orientation="portrait"] {
+    page: portrait;
+  }
+  .report-print h2,
+  .report-print h3 {
+    break-after: avoid;
+  }
+  .report-print tr {
+    break-inside: avoid;
+  }
+  .report-print :is(td, th) {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+/* Reports: figures animate in when a period or filter change brings new data. */
+.report-rise { transform-origin: bottom; animation: report-rise 650ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transition: height 500ms cubic-bezier(0.2, 0.7, 0.2, 1), background-color 300ms; }
+.report-grow { transform-origin: left; animation: report-grow 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; transition: width 500ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.report-fade { animation: report-fade 450ms ease-out both; }
+@keyframes report-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes report-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes report-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Dashboard cards rise in, one after another in a stagger; "backwards" frees hover transforms once the entrance ends. */
+.report-enter, .report-stagger > * { animation: report-fade 520ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.report-stagger > :nth-child(2) { animation-delay: 60ms; }
+.report-stagger > :nth-child(3) { animation-delay: 120ms; }
+.report-stagger > :nth-child(4) { animation-delay: 180ms; }
+.report-stagger > :nth-child(5) { animation-delay: 240ms; }
+.report-stagger > :nth-child(6) { animation-delay: 300ms; }
+.report-stagger > :nth-child(n + 7) { animation-delay: 360ms; }
+/* Line charts draw in from the left. */
+.report-reveal { animation: report-reveal 900ms cubic-bezier(0.3, 0.7, 0.2, 1) 150ms backwards; }
+@keyframes report-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .report-rise, .report-grow, .report-fade, .report-enter, .report-stagger > *, .report-reveal { animation: none; transition: none; }
+}
+
+/* Single-screen list/detail pages: the detail slides in from the right, the list slides back from the left. */
+@keyframes screen-in-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes screen-in-left { from { opacity: 0; transform: translateX(-30%); } to { opacity: 1; transform: none; } }
+@utility screen-in-right {
+  @media (prefers-reduced-motion: no-preference) { animation: screen-in-right 260ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+}
+@utility screen-in-left {
+  @media (prefers-reduced-motion: no-preference) { animation: screen-in-left 260ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
 }

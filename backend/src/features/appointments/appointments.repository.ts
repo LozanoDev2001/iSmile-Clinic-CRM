@@ -1,4 +1,5 @@
 import "server-only";
+import { BILLING_ENABLED } from "@backend/config/features";
 import { Prisma } from "@backend/generated/prisma/client";
 import type { RecordScope } from "@backend/lib/authorization";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
@@ -8,7 +9,8 @@ import type { AppointmentStatus, CalendarAppointment } from "./appointments.type
 const FREED_STATUSES: AppointmentStatus[] = ["cancelled", "no_show"];
 
 /** Dentists only see their own appointments. Applied to EVERY query. */
-function scopeWhere(scope: RecordScope): Prisma.AppointmentWhereInput {
+/** Shared with notifications so a notice about a record is visible exactly when the record is. */
+export function scopeWhere(scope: RecordScope): Prisma.AppointmentWhereInput {
   return { clinicId: scope.clinicId, ...(scope.assigneeId ? { dentistId: scope.assigneeId } : {}) };
 }
 
@@ -24,6 +26,8 @@ const calendarSelect = {
   patient: { select: { id: true, patientNo: true, contact: { select: { fullName: true, phone: true } }, payer: { select: { name: true } } } },
   dentist: { select: { id: true, fullName: true } },
   service: { select: { id: true, name: true } },
+  services: { select: { service: { select: { id: true, name: true } } }, orderBy: { position: "asc" } },
+  chair: { select: { id: true, name: true } },
 } satisfies Prisma.AppointmentSelect;
 
 type CalendarRow = Prisma.AppointmentGetPayload<{ select: typeof calendarSelect }>;
@@ -36,9 +40,11 @@ export function toCalendarAppointment(row: CalendarRow): CalendarAppointment {
     status: row.status as AppointmentStatus,
     bookingSource: row.bookingSource,
     notes: row.notes,
-    patient: { id: row.patient.id, name: row.patient.contact.fullName, patientNo: row.patient.patientNo, phone: row.patient.contact.phone, payerName: row.patient.payer?.name ?? null },
+    patient: { id: row.patient.id, name: row.patient.contact.fullName, patientNo: row.patient.patientNo, phone: row.patient.contact.phone, payerName: BILLING_ENABLED ? (row.patient.payer?.name ?? null) : null },
     dentist: row.dentist && { id: row.dentist.id, name: row.dentist.fullName },
     service: row.service,
+    services: row.services.map((s) => s.service),
+    chair: row.chair,
   };
 }
 
@@ -63,6 +69,15 @@ export const appointmentsRepository = {
     return tx.appointment.findFirst({ where: { AND: [scopeWhere(scope), { id }] }, select: calendarSelect });
   },
 
+  /** The patient's completed visits not yet on an active invoice, newest first. */
+  uninvoicedCompleted(scope: RecordScope, patientId: string) {
+    return prisma.appointment.findMany({
+      where: { AND: [scopeWhere(scope), { patientId, status: "completed", invoices: { none: { status: { not: "void" } } } }] },
+      select: { id: true, startsAt: true, dentistId: true, services: { select: { serviceId: true }, orderBy: { position: "asc" } } },
+      orderBy: [{ startsAt: "desc" }, { id: "desc" }],
+    });
+  },
+
   /** Times taken in [from, to) by the dentist or the patient, as [start, end) pairs. */
   busy(clinicId: string, who: { dentistId?: string; patientId?: string }, from: Date, to: Date, excludeId: string | undefined, tx: TransactionClient = prisma) {
     const people = [who.dentistId ? { dentistId: who.dentistId } : null, who.patientId ? { patientId: who.patientId } : null].filter((x) => x !== null);
@@ -84,13 +99,30 @@ export const appointmentsRepository = {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM users WHERE id = ${dentistId} FOR UPDATE`);
   },
 
-  create(clinicId: string, data: SlotData & { patientId: string; serviceId: string | null; bookingSource: string; notes: string | null; createdById: string }, tx: TransactionClient) {
-    return tx.appointment.create({ data: { clinicId, status: "booked", ...data }, select: { id: true } });
+  create(clinicId: string, data: SlotData & { patientId: string; serviceIds: string[]; bookingSource: string; notes: string | null; createdById: string }, tx: TransactionClient) {
+    const { serviceIds, ...rest } = data;
+    return tx.appointment.create({
+      data: { clinicId, status: "booked", ...rest, serviceId: serviceIds[0] ?? null, services: { create: serviceIds.map((serviceId, position) => ({ serviceId, position })) } },
+      select: { id: true },
+    });
   },
 
   /** Moves the appointment; a no-show that is rebooked becomes booked again. */
   reschedule(id: string, data: SlotData, tx: TransactionClient) {
     return tx.appointment.update({ where: { id }, data: { ...data, status: "booked" }, select: { id: true } });
+  },
+
+  addNote(data: { appointmentId: string; authorId: string; status: AppointmentStatus; body: string }, tx: TransactionClient) {
+    return tx.appointmentNote.create({ data, select: { id: true } });
+  },
+
+  /** Oldest first. Call only after a scoped lookup of the appointment. */
+  notes(appointmentId: string) {
+    return prisma.appointmentNote.findMany({
+      where: { appointmentId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, body: true, status: true, createdAt: true, author: { select: { fullName: true } } },
+    });
   },
 
   setStatus(id: string, status: AppointmentStatus, tx: TransactionClient) {

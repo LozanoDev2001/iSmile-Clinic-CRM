@@ -16,7 +16,7 @@ export function makeUser(role: Role, overrides: Partial<AuthUser> = {}): AuthUse
     name: `Test ${role}`,
     role,
     clinicId: CLINIC_A,
-    permissions: permissionsFor(access),
+    permissions: permissionsFor(access, role),
     access,
     idleSignOut: false,
     sessionId: "00000000-0000-4000-8000-200000000001",

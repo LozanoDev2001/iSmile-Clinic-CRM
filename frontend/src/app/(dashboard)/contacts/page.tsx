@@ -14,6 +14,7 @@ import type { ContactType } from "@backend/features/contacts/contacts.types";
 import type { LeadStage } from "@backend/features/leads/leads.types";
 import { can, pageCan } from "@backend/lib/authorization";
 import { isAppError } from "@backend/lib/errors/app-error";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 export const metadata: Metadata = { title: "Contacts" };
 
@@ -104,7 +105,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
         {creating ? (
           <section aria-label="New contact" className="glass-card flex flex-col gap-4 rounded-[24px] p-5">
             <h2 className="text-xl">New contact</h2>
-            <p className="text-xs text-[#5E6B7E]">For HMO coordinators, labs, suppliers and other partners. Patients are added in Patients, and enquiries in Leads.</p>
+            <p className="text-xs text-[#5E6B7E]">{BILLING_ENABLED ? "For HMO coordinators, labs, suppliers and other partners." : "For labs, suppliers and other partners."} Patients are added in Patients, and enquiries in Leads.</p>
             <ContactForm contact={null} canEdit />
           </section>
         ) : contact ? (
@@ -131,7 +132,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
               <section aria-label="Leads" className="flex flex-col gap-1.5">
                 <h3 className="text-sm text-[#46566B]">Leads</h3>
                 {contact.leads.map((l) => {
-                  const status = l.status === "open" ? (STAGE_META[l.stage as LeadStage]?.label ?? l.stage) : l.status === "won" ? "Won" : "Lost";
+                  const status = l.status === "open" ? (STAGE_META[l.stage as LeadStage]?.label ?? l.stage) : l.status === "won" ? "Won" : "Terminated";
                   return can(user, "leads.read") ? (
                     <Link key={l.id} href={`/leads?lead=${l.id}`} className="text-sm text-[#1D5296] underline">
                       {status}

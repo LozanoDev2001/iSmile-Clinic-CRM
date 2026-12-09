@@ -1,15 +1,16 @@
 import "server-only";
 import type { Prisma } from "@backend/generated/prisma/client";
+import { attendedBy } from "@backend/features/patients/patients.repository";
 import type { RecordScope } from "@backend/lib/authorization";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import type { ContactSummary, ContactType } from "./contacts.types";
 
 export const CONTACTS_PAGE_SIZE = 50;
 
-/** Dentists only see the contacts of their own patients (the patients and their guardians). */
+/** Dentists only see the contacts of patients they attend (the patients and their guardians). */
 function scopeWhere(scope: RecordScope): Prisma.ContactWhereInput {
   if (!scope.assigneeId) return { clinicId: scope.clinicId };
-  const mine = { primaryDentistId: scope.assigneeId };
+  const mine = attendedBy(scope.assigneeId);
   return { clinicId: scope.clinicId, OR: [{ patient: mine }, { patientGuardians: { some: { patient: mine } } }] };
 }
 
