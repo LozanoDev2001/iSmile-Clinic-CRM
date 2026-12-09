@@ -9,11 +9,13 @@ export const BROADCAST_AUDIENCES = [
   "birthdays_month",
   "recall",
 ] as const;
-/** How an outgoing message left the clinic. Real connectors will add "sent" and "delivered". */
+/** How an outgoing message left the clinic: "sent" and "failed" come from a connected platform. */
 export const DELIVERY_STATUSES = [
   "not_sent",
   "sent_manually",
   "simulated",
+  "sent",
+  "failed",
 ] as const;
 
 const MAX_BODY = 2000;
@@ -42,6 +44,9 @@ const body = z
   .max(MAX_BODY, `Keep it under ${MAX_BODY} characters`);
 
 export const replySchema = z.object({ body });
+
+/** Staff writing to a patient first, on Viber. */
+export const startViberSchema = z.object({ patientId: z.uuid("Choose a patient"), body });
 
 /** An incoming message, logged by staff or (in development) simulated. Real webhooks will feed the same intake. */
 export const incomingMessageSchema = z

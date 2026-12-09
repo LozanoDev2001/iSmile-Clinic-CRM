@@ -102,10 +102,10 @@ describe("collections", () => {
 });
 
 describe("revenue", () => {
-  it("uses line amounts less SC/PWD discounts, grouped by dentist and service", async () => {
+  it("uses line amounts without VAT, less SC/PWD discounts, grouped by dentist and service", async () => {
     mocks.repo.revenueInvoices.mockResolvedValue([
-      { appointment: { dentist: { fullName: "Dr. Ana Reyes" } }, invoiceItems: [{ description: "Cleaning", qty: dec(1), lineTotal: dec(1000), discount: dec(200) }] },
-      { appointment: null, invoiceItems: [{ description: "Cleaning", qty: dec(2), lineTotal: dec(2000), discount: dec(0) }] },
+      { appointment: { dentist: { fullName: "Dr. Ana Reyes" } }, invoiceItems: [{ description: "Cleaning", qty: dec(1), lineTotal: dec(1120), discount: dec(200), taxType: "exempt" }] },
+      { appointment: null, invoiceItems: [{ description: "Cleaning", qty: dec(2), lineTotal: dec(2240), discount: dec(0), taxType: "vat" }] },
     ]);
     const r = await getBillingReport(accounts, { report: "revenue", month: "2026-11" });
     if (r.kind !== "revenue") throw new Error("wrong report");

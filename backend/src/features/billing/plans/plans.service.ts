@@ -20,7 +20,7 @@ function toDetail(row: PlanRow, today: string): PlanDetail {
   const installments: Installment[] = row.paymentInstallments.map((i) => {
     const dueOn = i.dueOn.toISOString().slice(0, 10);
     const status = i.status as InstallmentStatus;
-    return { id: i.id, dueOn, amount: i.amount.toNumber(), status, overdue: status === "due" && dueOn < today, paidAt: i.paidAt };
+    return { id: i.id, dueOn, amount: i.amount.toNumber(), status, overdue: status === "due" && dueOn < today, paidAt: i.paidAt, paymentMethod: i.payment?.method ?? null };
   });
   const counted = installments.filter((i) => i.status !== "cancelled");
   const paid = counted.filter((i) => i.status === "paid");
@@ -30,8 +30,10 @@ function toDetail(row: PlanRow, today: string): PlanDetail {
   return {
     id: row.id,
     patient: { id: row.patient.id, name: row.patient.contact.fullName, patientNo: row.patient.patientNo },
-    invoice: row.invoice,
+    invoice: row.invoice && { id: row.invoice.id, number: row.invoice.number },
+    treatment: row.invoice?.invoiceItems[0]?.description ?? null,
     status,
+    overdueCount: installments.filter((i) => i.overdue).length,
     total: round2(counted.reduce((s, i) => s + i.amount, 0)),
     paidAmount: round2(paid.reduce((s, i) => s + i.amount, 0)),
     monthly: counted[0]?.amount ?? 0,

@@ -1,22 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Flame, Phone, X } from "lucide-react";
+import { CalendarCheck, FileText, MessageCircle, Phone, PhoneMissed, UserCheck, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import { selectClass } from "@/components/forms/styles";
-import { addDays, clinicDateOf, clinicInstant, clinicToday, timeToMinutes } from "@/config/clinic";
+import { addDays, clinicDateOf, clinicInstant, clinicMinutesOf, clinicToday, formatMinutes, minutesToTime, timeToMinutes } from "@/config/clinic";
 import { cn } from "@/lib/utils";
-import { formatMinutes } from "@/features/appointments/calendar-state";
 import { CHANNEL_LABELS, labelOf } from "@/features/patients/format";
 import { getOpenSlotsAction } from "@backend/features/appointments/appointments.controller";
-import { updateLeadAction } from "@backend/features/leads/leads.controller";
-import { CALL_RESULTS, FOLLOW_UP_REASONS, LOST_REASONS } from "@backend/features/leads/lead.schema";
-import type { LeadActionInput, LeadDetail, LeadOptions, LeadStage } from "@backend/features/leads/leads.types";
-import { CALL_RESULT_LABELS, STAGE_META, formatLeadTime } from "../format";
+import { searchLeadTreatmentsAction, updateLeadAction } from "@backend/features/leads/leads.controller";
+import { CALL_RESULTS, FOLLOW_UP_REASONS, LOST_REASONS, MAX_LEAD_TREATMENTS } from "@backend/features/leads/lead.schema";
+import type { LeadActionInput, LeadDetail, LeadOptions, LeadStage, LeadTreatment } from "@backend/features/leads/leads.types";
+import { Avatar } from "@/components/shared/avatar";
+import { CALL_RESULT_LABELS, formatLeadTime, nextStep, sourceColor, treatmentNames, whenLabel } from "../format";
+import { TreatmentSelector } from "@/components/shared/treatment-selector";
+import { BILLING_ENABLED } from "@backend/config/features";
 
-type ActionType = LeadActionInput["type"];
+// Pipeline moves offered in "Move this lead to"; the treatment is changed from Lead information instead.
+type ActionType = Exclude<LeadActionInput["type"], "set_services">;
 
 const ACTION_LABELS: Record<ActionType, string> = {
   assign: "Assigned · to call",
@@ -24,7 +26,7 @@ const ACTION_LABELS: Record<ActionType, string> = {
   follow_up: "Follow-up · spoke to them, call back",
   book_consult: "Consult booked · book it on the calendar",
   plan_sent: "Plan sent · waiting on their decision",
-  won: "Won · they accepted a treatment",
+  won: "Won · convert to patient",
   lost: "Terminate · not going ahead",
   reopen: "Reopen this lead",
   note: "Just add a note",
@@ -39,17 +41,116 @@ const MOVES: Record<LeadStage, ActionType[]> = {
   plan_sent: ["follow_up", "won", "lost", "note"],
 };
 
-const JOURNEY: { stage: LeadStage | "won"; label: string }[] = [
-  { stage: "new", label: "Lead" },
+// One-tap buttons for the forward pipeline steps; terminating and notes stay in "Move this lead to".
+type QuickMove = Extract<ActionType, "assign" | "retry" | "follow_up" | "book_consult" | "plan_sent" | "won">;
+const QUICK_MOVES: Record<QuickMove, { label: string; icon: LucideIcon }> = {
+  assign: { label: "Assigned · to call", icon: Phone },
+  retry: { label: "No answer · call again", icon: PhoneMissed },
+  follow_up: { label: "For follow-up", icon: MessageCircle },
+  book_consult: { label: "Consult booked", icon: CalendarCheck },
+  plan_sent: { label: "Plan sent", icon: FileText },
+  won: { label: "Won · convert to patient", icon: UserCheck },
+};
+const isQuickMove = (m: ActionType): m is QuickMove => m in QUICK_MOVES;
+
+const STAGE_QUESTION: Record<LeadStage, string> = {
+  new: "New enquiry. Who's calling them?",
+  assigned: "Did you reach them?",
+  follow_up: "What did they decide?",
+  consult_booked: "How did the consult go?",
+  plan_sent: "Did they accept the plan?",
+};
+
+const JOURNEY:{ stage: LeadStage | "won"; label: string }[] = [
+  { stage: "new", label: "Enquiry" },
   { stage: "assigned", label: "Assigned" },
   { stage: "follow_up", label: "Spoke to them" },
-  { stage: "consult_booked", label: "Consult" },
-  { stage: "plan_sent", label: "Plan" },
+  { stage: "consult_booked", label: "Consult booked" },
+  { stage: "plan_sent", label: "Plan sent" },
   { stage: "won", label: "Won" },
 ];
 
-const label = "flex flex-col gap-1.5 text-sm text-[#46566B]";
+// Stage chips in "Update this lead", as in the demo.
+const STAGE_CHIPS: { stage: LeadStage | "won"; label: string }[] = [
+  { stage: "new", label: "New" },
+  { stage: "assigned", label: "Assigned" },
+  { stage: "follow_up", label: "Follow-up" },
+  { stage: "consult_booked", label: "Consult booked" },
+  { stage: "plan_sent", label: "Plan sent" },
+  { stage: "won", label: "Won" },
+];
+
+const ACTIVITY_DOT: Record<string, string> = {
+  created: "bg-[#1D5296]",
+  follow_up: "bg-[#8E5BD0]",
+  book_consult: "fill-orange",
+  plan_sent: "bg-[#1D5296]",
+  won: "bg-[#2E9E63]",
+  lost: "bg-[#D9483B]",
+};
+
+const card = "glass-card flex flex-col rounded-[22px] px-[18px] py-4";
+const label = "flex min-w-0 flex-col gap-1.5 text-xs text-[#46566B]";
+const field = "h-11 w-full rounded-xl border-[1.5px] border-[#D5DCE5] bg-white px-2.5 text-sm text-[#0E2A47] outline-none focus:border-[#0E2A47] disabled:opacity-60";
 const chip = (on: boolean) => cn("h-9 rounded-full border px-3 text-[13px]", on ? "border-[#0E2A47] bg-[#0E2A47] text-white" : "border-[#D5DCE5] bg-white");
+
+function Info({ term, children, className }: { term: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex min-w-0 flex-col gap-0.5", className)}>
+      <dt className="text-[11px] text-[#5E6B7E]">{term}</dt>
+      <dd className="text-[13px] [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
+const QUICK_DAYS = 7;
+const CALL_HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+const dayFormat = new Intl.DateTimeFormat("en-PH", { weekday: "short", day: "numeric", timeZone: "UTC" });
+const pickerLabel = "text-xs text-[#46566B]";
+
+function dayLabel(date: string, today: string): string {
+  if (date === today) return "Today";
+  if (date === addDays(today, 1)) return "Tomorrow";
+  return dayFormat.format(new Date(`${date}T00:00:00Z`));
+}
+
+function DayPicker({ title, value, max, onChange }: { title: string; value: string; max?: string; onChange: (day: string) => void }) {
+  const today = clinicToday();
+  const days = Array.from({ length: QUICK_DAYS }, (_, i) => addDays(today, i));
+  const other = !days.includes(value);
+  return (
+    <div role="group" aria-label={title} className="flex flex-col gap-1.5">
+      <span className={pickerLabel}>{title}</span>
+      <div className="flex flex-wrap gap-2">
+        {days.map((d) => (
+          <button key={d} type="button" aria-pressed={value === d} onClick={() => onChange(d)} className={chip(value === d)}>
+            {dayLabel(d, today)}
+          </button>
+        ))}
+        <input type="date" aria-label="Another date" value={other ? value : ""} min={today} max={max} onChange={(e) => e.target.value && onChange(e.target.value)} className={cn(chip(other), "w-[150px]")} />
+      </div>
+    </div>
+  );
+}
+
+function TimePicker({ day, value, onChange }: { day: string; value: string; onChange: (time: string) => void }) {
+  const cutoff = day === clinicToday() ? clinicMinutesOf(new Date()) : -1;
+  return (
+    <div role="group" aria-label="Time" className="flex flex-col gap-1.5">
+      <span className={pickerLabel}>At</span>
+      <div className="flex flex-wrap gap-2">
+        {CALL_HOURS.map((h) => {
+          const t = minutesToTime(h * 60);
+          return (
+            <button key={h} type="button" aria-pressed={value === t} disabled={h * 60 <= cutoff} onClick={() => onChange(t)} className={cn(chip(value === t), "disabled:opacity-40")}>
+              {formatMinutes(h * 60)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function useSlots(dentistId: string, date: string, duration: number) {
   const key = `${dentistId}|${date}|${duration}`;
@@ -68,19 +169,21 @@ function useSlots(dentistId: string, date: string, duration: number) {
 interface LeadPanelProps {
   lead: LeadDetail;
   options: LeadOptions;
-  userId: string;
   canUpdate: boolean;
+  /** May open patient records, so a won lead can continue there. */
+  canOpenPatients: boolean;
   canBook: boolean;
   closeHref: string;
 }
 
-export function LeadPanel({ lead: l, options, userId, canUpdate, canBook, closeHref }: LeadPanelProps) {
+export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBook, closeHref }: LeadPanelProps) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [pending, startTransition] = useTransition();
   const moves = l.status === "open" ? MOVES[l.stage].filter((m) => m !== "book_consult" || canBook) : l.status === "lost" ? (["reopen", "note"] as ActionType[]) : (["note"] as ActionType[]);
-  const [type, setType] = useState<ActionType>(moves[0]);
-  const [assigneeId, setAssigneeId] = useState(l.assignee?.id ?? (options.staff.some((s) => s.id === userId) ? userId : ""));
+  const quickMoves = l.status === "open" ? moves.filter(isQuickMove) : [];
+  const [type, setType] = useState<ActionType | "">("");
+  const [assigneeId, setAssigneeId] = useState(l.assignee?.id ?? "");
   const [day, setDay] = useState(clinicToday());
   const [time, setTime] = useState("");
   const [choice, setChoice] = useState("");
@@ -99,16 +202,24 @@ export function LeadPanel({ lead: l, options, userId, canUpdate, canBook, closeH
     dialogRef.current?.showModal();
   }, []);
 
-  const selectMove = (next: ActionType) => {
+  const selectMove = (next: ActionType | "") => {
     setType(next);
+    // Winning needs a deliberate choice of attending dentist; booking starts from the first dentist.
+    setDentistId(next === "won" ? "" : dentistId || (options.dentists[0]?.id ?? ""));
     setChoice("");
     setError("");
   };
 
-  const needsTime = type === "assign" || type === "retry" || type === "follow_up" || type === "plan_sent" || type === "reopen";
+  const pickDay = (next: string) => {
+    setDay(next);
+    if (time && next === clinicToday() && timeToMinutes(time) <= clinicMinutesOf(new Date())) setTime("");
+  };
+
+  const needsTime =type === "assign" || type === "retry" || type === "follow_up" || type === "plan_sent" || type === "reopen";
   const nextAt = () => (time ? clinicInstant(day, timeToMinutes(time)).toISOString() : "");
 
   const buildAction = (): LeadActionInput | string => {
+    if (!type) return "Choose the next step.";
     if (type === "note") return note.trim().length >= 2 ? { type, note } : "Write the note.";
     if (!assigneeId) return "Choose who is handling this lead.";
     if (needsTime && !time) return "Pick the time for the next call.";
@@ -124,7 +235,8 @@ export function LeadPanel({ lead: l, options, userId, canUpdate, canBook, closeH
       case "plan_sent":
         return serviceId ? { type, ...common, serviceId, nextAt: nextAt() } : "Choose the treatment in the plan.";
       case "won":
-        return serviceId ? { type, ...common, serviceId } : "Choose the accepted treatment.";
+        if (!l.interests.length) return "Add the treatments they want under Interested in first.";
+        return dentistId ? { type, ...common, dentistId } : "Choose the attending dentist.";
       case "lost":
         return choice ? { type, ...common, reason: choice as (typeof LOST_REASONS)[number] } : "Pick a reason.";
       case "book_consult":
@@ -144,133 +256,198 @@ export function LeadPanel({ lead: l, options, userId, canUpdate, canBook, closeH
       }
       toast.success(result.message ?? "Lead updated.");
       setNote("");
+      // A won lead is now a patient: continue in their record, where the chosen treatments show.
+      if (action.type === "won" && result.data.patient && canOpenPatients) return router.push(`/patients/${result.data.patient.id}`);
       router.refresh();
     });
   };
 
+  // The lead stays at its stage and keeps its caller and reminders; the server refuses if someone else changed the list meanwhile.
+  const saveTreatments = async (next: LeadTreatment[]) => {
+    const result = await updateLeadAction(l.id, { type: "set_services", serviceIds: next.map((t) => t.id), expectedServiceIds: l.interests.map((t) => t.id) });
+    if (!result.success) {
+      toast.error(result.error.message);
+      return false;
+    }
+    if (next[0] && !serviceId) setServiceId(next[0].id);
+    toast.success("Treatments saved.");
+    router.refresh();
+    return true;
+  };
+
   const reached = l.status === "won" ? JOURNEY.length : JOURNEY.findIndex((j) => j.stage === l.stage) + 1;
+  const current = l.status === "won" ? "won" : l.stage;
+  const next = nextStep(l);
+  const source = l.source?.name ?? "Unknown platform";
+  const channel = labelOf(CHANNEL_LABELS, l.preferredChannel);
 
   return (
     <dialog
       ref={dialogRef}
       aria-label={l.name}
       onClose={() => router.push(closeHref, { scroll: false })}
-      className="m-0 ml-auto h-dvh max-h-dvh w-[min(560px,100vw)] max-w-none bg-[#F7F9FC] p-0 text-[#0E2A47] shadow-2xl backdrop:bg-[#0E2A47]/30"
+      onClick={(e) => {
+        // Backdrop clicks land on the dialog itself; close only when the point is outside the drawer.
+        const box = e.currentTarget.getBoundingClientRect();
+        if (e.target === e.currentTarget && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) e.currentTarget.close();
+      }}
+      className="m-0 ml-auto h-dvh max-h-dvh w-[min(640px,100vw)] max-w-none overflow-y-auto bg-[#EEF1F5] p-0 text-[#0E2A47] shadow-[-20px_0_60px_rgba(14,42,71,0.2)] backdrop:bg-[rgba(14,42,71,0.38)]"
     >
-      <div className="flex h-full flex-col gap-4 overflow-y-auto p-5">
-        <div className="flex items-start gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-xs text-[#5E6B7E]">{l.source?.name ?? "Unknown platform"}</span>
-            <span className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xl">{l.name}</h2>
-              <span className={cn("rounded-full px-2 py-0.5 text-xs", l.status === "won" ? "bg-[#E3F4EA] text-[#1F7A4D]" : l.status === "lost" ? "bg-[#EEF1F5] text-[#5E6B7E]" : "bg-[#E4EEFB] text-[#1D5296]")}>
-                {l.status === "open" ? STAGE_META[l.stage].label : l.status === "won" ? "Won" : `Terminated · ${l.closedReason}`}
-              </span>
-              {l.hot ? (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FDECEA] px-1.5 text-[10px] font-semibold text-[#B42318]">
-                  <Flame className="size-3" aria-hidden />
-                  HOT
-                </span>
-              ) : null}
+      <header className="sticky top-0 z-[2] flex items-start gap-3 border-b border-[#E3E7ED] bg-white px-5 py-4">
+        <Avatar name={l.name} letters={2} className="size-[52px] text-[22px]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-[11px] tracking-[0.08em] text-[#5E6B7E] uppercase">{source}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-medium">{l.name}</h2>
+            <span className={cn("inline-flex h-6 items-center rounded-full px-2.5 text-xs", l.status === "won" ? "bg-[#E3F4EA] text-[#1F7A4D]" : l.status === "lost" ? "bg-[#EEF1F5] text-[#5E6B7E]" : "bg-[#E4EEFB] text-[#1D5296]")}>
+              {l.status === "open" ? STAGE_CHIPS.find((s) => s.stage === l.stage)?.label : l.status === "won" ? "Won" : `Terminated · ${l.closedReason}`}
             </span>
-            <span className="text-sm text-[#46566B]">
-              {l.interest?.name ?? "Treatment not set"} · came in {formatLeadTime(l.createdAt)}
-            </span>
-          </div>
-          <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close lead" className="grid size-9 place-items-center rounded-full hover:bg-white">
-            <X className="size-4" aria-hidden />
-          </button>
+            {l.hot ? <span className="rounded-md bg-[#FDECEA] px-[7px] py-[3px] text-[10px] font-semibold text-[#B42318]">HOT</span> : null}
+          </span>
+          <span className="text-[13px] text-[#46566B]">
+            {treatmentNames(l, "Treatment not set")} · came in {whenLabel(l.createdAt)}
+          </span>
         </div>
+        <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close lead" className="grid size-10 shrink-0 place-items-center rounded-full bg-[#EEF1F5] hover:bg-[#E3E7ED]">
+          <X className="size-[18px]" aria-hidden />
+        </button>
+      </header>
 
-        <ol aria-label="Patient journey" className="flex flex-wrap gap-1.5">
-          {JOURNEY.map((j, i) => (
-            <li key={j.stage} className={cn("rounded-full px-2.5 py-1 text-xs", i < reached ? "bg-[#1D5296] text-white" : "bg-[#EEF1F5] text-[#5E6B7E]")}>
-              {j.label}
-              <span className="sr-only">{i < reached ? " (done)" : ""}</span>
-            </li>
-          ))}
-        </ol>
-        {l.appointment ? (
-          <Link href={`/calendar?date=${clinicDateOf(l.appointment.startsAt)}&appt=${l.appointment.id}`} className="text-sm text-[#1D5296] underline">
-            Consult on {formatLeadTime(l.appointment.startsAt)} · open in Calendar
-          </Link>
-        ) : null}
+      <div className="flex flex-col gap-3 p-4">
+        <section aria-label="Patient journey" className={cn(card, "gap-2.5")}>
+          <h3 className="text-[15px] font-medium">Patient journey</h3>
+          <ol className="flex flex-wrap gap-1">
+            {JOURNEY.map((j, i) => (
+              <li key={j.stage} className={cn("inline-flex h-7 items-center rounded-full px-2.5 text-xs", i < reached ? "bg-[#D7F2E5] text-[#0B3D26]" : "bg-[#EEF1F5] text-[#5E6B7E]")}>
+                {i < reached ? "✓ " : ""}
+                {j.label}
+                <span className="sr-only">{i < reached ? " (done)" : ""}</span>
+              </li>
+            ))}
+          </ol>
+          {l.appointment ? (
+            <Link href={`/calendar?date=${clinicDateOf(l.appointment.startsAt)}&appt=${l.appointment.id}`} className="text-xs leading-normal text-[#1D5296] underline">
+              Consult on {formatLeadTime(l.appointment.startsAt)} · open in Calendar
+            </Link>
+          ) : (
+            <span className="text-xs leading-[1.5] text-[#5E6B7E]">Booking a consultation from the call puts the visit on the Calendar automatically.</span>
+          )}
+        </section>
 
         {canUpdate ? (
-          <section aria-label="Update this lead" className="glass-card flex flex-col gap-3 rounded-[22px] p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-medium">Update this lead</h3>
-              {moves.includes("lost") && type !== "lost" ? (
-                <button type="button" onClick={() => selectMove("lost")} className="h-9 rounded-full border border-[#F2C4BE] bg-white px-3 text-[13px] text-[#A1301F] hover:bg-[#FDECEA]">
-                  Terminate lead
-                </button>
+          <section aria-label="Update this lead" className={cn(card, "gap-3 border-2 border-[#CFE0F5]")}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-[15px] font-medium">Update this lead</h3>
+              <span className="text-xs text-[#5E6B7E]">{l.attempts ? `${l.attempts} call ${l.attempts === 1 ? "attempt" : "attempts"}` : "Not called yet"}</span>
+            </div>
+            <ol aria-label="Stage" className="flex flex-wrap gap-1">
+              {STAGE_CHIPS.map((s) => (
+                <li key={s.stage} aria-current={s.stage === current ? "step" : undefined} className={cn("inline-flex h-[26px] items-center rounded-full px-2.5 text-xs", s.stage === current ? "bg-[#1D5296] text-white" : "bg-[#F4F6F9] text-[#7A8BA3]")}>
+                  {s.label}
+                </li>
+              ))}
+            </ol>
+            {quickMoves.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-[#E3F4EA] px-3.5 py-2.5">
+                <span className="text-[13px] text-[#0B3D26]">{STAGE_QUESTION[l.stage]}</span>
+                <div role="group" aria-label="Next step" className="flex flex-wrap gap-2">
+                  {quickMoves.map((m) => {
+                    const { label, icon: Icon } = QUICK_MOVES[m];
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={type === m}
+                        onClick={() => selectMove(m)}
+                        className={cn(
+                          "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F7A4D]",
+                          type === m ? "bg-[#1F7A4D] text-white" : "border border-[#1F7A4D] bg-white text-[#1F7A4D] hover:bg-[#F2FAF5]",
+                        )}
+                      >
+                        <Icon className="size-4" aria-hidden />
+                        {m === "won" && l.patient ? "Won" : label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-3 gap-y-2.5">
+              {type !== "note" ? (
+                <label className={label}>
+                  Receptionist calling
+                  <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={cn(field, !assigneeId && "border-[#F39A1E]")}>
+                    <option value="">Choose a receptionist</option>
+                    {options.staff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  {l.hot && !l.assignee ? <span className="text-[11px] leading-[1.4] text-[#5E6B7E]">Hot lead · call within 1 hour</span> : null}
+                </label>
+              ) : null}
+              <label className={label}>
+                Move this lead to
+                <select value={type} onChange={(e) => selectMove(e.target.value as ActionType | "")} className={cn(field, !type && "border-[#F39A1E]")}>
+                  <option value="">Choose the next step</option>
+                  {moves.map((m) => (
+                    <option key={m} value={m}>
+                      {ACTION_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {type === "retry" ? (
+                <label className={label}>
+                  Call result
+                  <select value={choice || "no_answer"} onChange={(e) => setChoice(e.target.value)} className={field}>
+                    {CALL_RESULTS.map((r) => (
+                      <option key={r} value={r}>
+                        {CALL_RESULT_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] leading-[1.4] text-[#5E6B7E]">This is call attempt {l.attempts + 1}{l.attempts + 1 >= 3 ? ". After 3 tries, consider terminating it." : "."}</span>
+                </label>
+              ) : null}
+              {type === "follow_up" || type === "lost" ? (
+                <label className={label}>
+                  {type === "lost" ? "Reason" : "What they said"}
+                  <select value={choice} onChange={(e) => setChoice(e.target.value)} className={cn(field, !choice && "border-[#F39A1E]")}>
+                    <option value="">Choose…</option>
+                    {(type === "lost" ? LOST_REASONS : FOLLOW_UP_REASONS).map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              {type === "plan_sent" || type === "book_consult" ? (
+                <label className={label}>
+                  {type === "plan_sent" ? "Treatment in the plan" : "Service"}
+                  <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} className={field}>
+                    <option value="">{type === "book_consult" ? "Not set yet" : "Choose…"}</option>
+                    {options.services.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {type === "book_consult" || !BILLING_ENABLED ? ` · ${s.durationMinutes ?? 30} min` : ` · ₱${s.price.toLocaleString("en-PH")}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               ) : null}
             </div>
-            <label className={label}>
-              Move this lead to
-              <select value={type} onChange={(e) => selectMove(e.target.value as ActionType)} className={selectClass}>
-                {moves.map((m) => (
-                  <option key={m} value={m}>
-                    {ACTION_LABELS[m]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {type !== "note" ? (
-              <label className={label}>
-                Who is handling it
-                <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={selectClass}>
-                  <option value="">Choose someone…</option>
-                  {options.staff.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            {type === "retry" ? (
-              <label className={label}>
-                Call result
-                <select value={choice || "no_answer"} onChange={(e) => setChoice(e.target.value)} className={selectClass}>
-                  {CALL_RESULTS.map((r) => (
-                    <option key={r} value={r}>
-                      {CALL_RESULT_LABELS[r]}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs text-[#5E6B7E]">This is call attempt {l.attempts + 1}{l.attempts + 1 >= 3 ? ". After 3 tries, consider terminating it." : "."}</span>
-              </label>
-            ) : null}
-            {type === "follow_up" || type === "lost" ? (
-              <label className={label}>
-                {type === "lost" ? "Reason" : "What they said"}
-                <select value={choice} onChange={(e) => setChoice(e.target.value)} className={selectClass}>
-                  <option value="">Choose…</option>
-                  {(type === "lost" ? LOST_REASONS : FOLLOW_UP_REASONS).map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            {type === "plan_sent" || type === "won" || type === "book_consult" ? (
-              <label className={label}>
-                {type === "won" ? "Accepted treatment" : type === "plan_sent" ? "Treatment in the plan" : "Service"}
-                <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} className={selectClass}>
-                  <option value="">{type === "book_consult" ? "Not set yet" : "Choose…"}</option>
-                  {options.services.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                      {type === "book_consult" ? ` · ${s.durationMinutes ?? 30} min` : ` · ₱${s.price.toLocaleString("en-PH")}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {needsTime ? (
+              <>
+                <DayPicker title={type === "assign" ? "First call on" : type === "plan_sent" ? "Decision follow-up on" : "Call again on"} value={day} onChange={pickDay} />
+                <TimePicker day={day} value={time} onChange={setTime} />
+              </>
             ) : null}
             {type === "book_consult" ? (
               <>
+                <DayPicker title="Day" value={day} max={addDays(clinicToday(), 90)} onChange={setDay} />
                 <div role="group" aria-label="Dentist" className="flex flex-wrap gap-2">
                   {options.dentists.map((d) => (
                     <button key={d.id} type="button" aria-pressed={dentistId === d.id} onClick={() => setDentistId(d.id)} className={chip(dentistId === d.id)}>
@@ -278,10 +455,6 @@ export function LeadPanel({ lead: l, options, userId, canUpdate, canBook, closeH
                     </button>
                   ))}
                 </div>
-                <label className={label}>
-                  Day
-                  <input type="date" value={day} min={clinicToday()} max={addDays(clinicToday(), 90)} onChange={(e) => e.target.value && setDay(e.target.value)} className={selectClass} />
-                </label>
                 <div role="group" aria-label="Open times" className="flex flex-wrap gap-2">
                   {slots === null ? <span className="text-sm text-[#5E6B7E]">Checking the schedule…</span> : null}
                   {slots?.map((m) => (
@@ -294,79 +467,115 @@ export function LeadPanel({ lead: l, options, userId, canUpdate, canBook, closeH
                 {l.patient ? null : <p className="text-xs text-[#5E6B7E]">Booking adds {l.name.split(" ")[0]} to Patients so the visit can go on the Calendar.</p>}
               </>
             ) : null}
-            {needsTime ? (
-              <div className="grid grid-cols-2 gap-2">
-                <label className={label}>
-                  {type === "assign" ? "First call on" : type === "plan_sent" ? "Decision follow-up on" : "Call again on"}
-                  <input type="date" value={day} min={clinicToday()} onChange={(e) => e.target.value && setDay(e.target.value)} className={selectClass} />
-                </label>
-                <label className={label}>
-                  At
-                  <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={selectClass} />
-                </label>
+            {type === "won" ? (
+              <div role="group" aria-label="Attending dentist" className="flex flex-col gap-1.5">
+                <span className={cn("text-xs", dentistId ? "text-[#46566B]" : "text-[#B4610B]")}>Attending dentist</span>
+                <div className="flex flex-wrap gap-2">
+                  {options.dentists.map((d) => (
+                    <button key={d.id} type="button" aria-pressed={dentistId === d.id} onClick={() => setDentistId(d.id)} className={chip(dentistId === d.id)}>
+                      {d.name}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : null}
-            <label className={label}>
-              {type === "note" ? "Note" : "Note (optional)"}
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} className="rounded-2xl border border-[#D5DCE5] bg-white px-4 py-2.5 text-sm" />
-            </label>
+            {type ? (
+              <label className={label}>
+                {type === "note" ? "Note" : "Note (optional)"}
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} className="rounded-xl border-[1.5px] border-[#D5DCE5] bg-white px-2.5 py-2 text-sm text-[#0E2A47] outline-none focus:border-[#0E2A47]" />
+              </label>
+            ) : null}
             {error ? (
               <p role="alert" className="rounded-xl bg-[#FDECEA] px-3 py-2 text-sm text-[#A1301F]">
                 {error}
               </p>
             ) : null}
-            <button type="button" disabled={pending} onClick={save} className="fill-orange h-11 rounded-full text-sm font-medium text-[#0E2A47] disabled:opacity-60">
-              {pending ? "Saving…" : "Save"}
+            {type === "won" && (BILLING_ENABLED || !l.patient) ? (
+              <p className="text-xs text-[#5E6B7E]">
+                {!BILLING_ENABLED ? null : l.interests.length ? `Won value: the total price of ${treatmentNames(l)}.` : "Add the treatments they want under Interested in first; the won value is their total price."}
+                {l.patient ? "" : `${BILLING_ENABLED ? " " : ""}Marking this lead won adds ${l.name.split(" ")[0]} to Patients, with the lead's contact details.`}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={pending || !type}
+              onClick={save}
+              className={cn("h-[46px] rounded-full text-sm text-white disabled:opacity-55", type === "won" ? "bg-[#1F7A4D] hover:brightness-110" : "btn-navy")}
+            >
+              {pending ? "Saving…" : type === "won" ? (l.patient ? "Mark as won" : "Mark as won and add to Patients") : "Save"}
             </button>
           </section>
         ) : null}
 
-        <section aria-label="Lead information" className="glass-card flex flex-col gap-2 rounded-[22px] p-4 text-sm">
-          <h3 className="text-base font-medium">Lead information</h3>
-          <dl className="grid grid-cols-[130px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
-            <dt className="text-[#5E6B7E]">Mobile</dt>
-            <dd>{l.phone ?? "—"}</dd>
-            <dt className="text-[#5E6B7E]">Email</dt>
-            <dd>{l.email ?? "—"}</dd>
-            <dt className="text-[#5E6B7E]">Preferred app</dt>
-            <dd>{labelOf(CHANNEL_LABELS, l.preferredChannel) ?? "—"}</dd>
-            <dt className="text-[#5E6B7E]">Handled by</dt>
-            <dd>{l.assignee?.name ?? "Unassigned"}</dd>
-            {l.nextActionAt ? (
-              <>
-                <dt className="text-[#5E6B7E]">Next call</dt>
-                <dd>{formatLeadTime(l.nextActionAt)}</dd>
-              </>
-            ) : null}
+        <section aria-label="Lead information" className={cn(card, "gap-3")}>
+          <h3 className="text-[15px] font-medium">Lead information</h3>
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-3.5 gap-y-2.5">
+            <Info term="Mobile">{l.phone ?? "—"}</Info>
+            <Info term="Email">{l.email ?? "—"}</Info>
+            <Info term="Preferred app">{channel ?? "—"}</Info>
+            <Info term="Interested in" className="col-span-full">
+              {canUpdate && l.status === "open" ? (
+                <div className="mt-1">
+                  <TreatmentSelector
+                    key={l.id}
+                    value={l.interests}
+                    categories={options.treatmentCategories}
+                    search={searchLeadTreatmentsAction}
+                    max={MAX_LEAD_TREATMENTS}
+                    noun="treatment"
+                    highlightFirst
+                    onConfirm={saveTreatments}
+                    disabled={pending}
+                  />
+                </div>
+              ) : (
+                treatmentNames(l)
+              )}
+            </Info>
+            <Info term="Platform">{source}</Info>
+            <Info term="Came in">{formatLeadTime(l.createdAt)}</Info>
+            <Info term="Receptionist calling">{l.assignee?.name ?? "Not assigned yet"}</Info>
+            <Info term="Next step">{l.status === "open" && l.assignee ? next.text : "Not set"}</Info>
             {l.patient ? (
-              <>
-                <dt className="text-[#5E6B7E]">Patient</dt>
-                <dd>
-                  <Link href={`/patients/${l.patient.id}`} className="text-[#1D5296] underline">
-                    {l.patient.patientNo}
-                  </Link>
-                </dd>
-              </>
+              <Info term="Patient">
+                <Link href={`/patients/${l.patient.id}`} className="text-[#1D5296] underline">
+                  {l.patient.patientNo}
+                </Link>
+              </Info>
             ) : null}
           </dl>
           {l.phone ? (
-            <a href={`tel:${l.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1.5 self-start text-[#1D5296] underline">
-              <Phone className="size-4" aria-hidden />
-              Call {l.phone}
-            </a>
+            <div className="flex flex-wrap gap-2">
+              <a href={`tel:${l.phone.replace(/[^\d+]/g, "")}`} className="btn-navy inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] text-white">
+                <Phone className="size-3.5" aria-hidden />
+                Call {l.phone}
+              </a>
+            </div>
           ) : null}
-          {l.message ? <blockquote className="rounded-xl bg-[#F4F6F9] px-3 py-2 text-[#46566B]">“{l.message}”</blockquote> : null}
         </section>
 
-        <section aria-label="Activity" className="glass-card flex flex-col gap-2 rounded-[22px] p-4">
-          <h3 className="text-base font-medium">Activity</h3>
-          <ol className="flex flex-col gap-2.5">
+        {l.message ? (
+          <section aria-label={`What came in from ${source}`} className={cn(card, "gap-2.5")}>
+            <h3 className="text-[15px] font-medium">What came in from {source}</h3>
+            <span className="text-xs text-[#5E6B7E]">{treatmentNames(l, "Treatment not set")}</span>
+            <blockquote className="rounded-r-[14px] border-l-[3px] bg-[#F4F6F9] px-3.5 py-2.5 text-sm leading-[1.5]" style={{ borderLeftColor: sourceColor(l.source?.name) }}>
+              “{l.message}”
+            </blockquote>
+          </section>
+        ) : null}
+
+        <section aria-label="Activity" className={cn(card, "gap-1")}>
+          <h3 className="mb-1.5 text-[15px] font-medium">Activity</h3>
+          <ol className="flex flex-col">
             {l.activities.map((a) => (
-              <li key={a.id} className="flex flex-col border-l-2 border-[#D5DCE5] pl-3">
-                <span className="text-sm">{a.content}</span>
-                <span className="text-xs text-[#5E6B7E]">
-                  {formatLeadTime(a.occurredAt)}
-                  {a.actorName ? ` · ${a.actorName}` : ""}
+              <li key={a.id} className="flex gap-2.5 border-b border-[#EDF0F4] py-[7px] last:border-b-0">
+                <span className={cn("mt-[5px] size-[9px] shrink-0 rounded-full", ACTIVITY_DOT[a.type] ?? "bg-[#7A8BA3]")} aria-hidden />
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[13px] leading-[1.45]">{a.content}</span>
+                  <span className="text-[11px] text-[#5E6B7E]">
+                    {whenLabel(a.occurredAt)}
+                    {a.actorName ? ` · ${a.actorName}` : ""}
+                  </span>
                 </span>
               </li>
             ))}

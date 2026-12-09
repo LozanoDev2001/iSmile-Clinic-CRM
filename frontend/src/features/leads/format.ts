@@ -33,7 +33,7 @@ export const sourceColor = (name: string | undefined) => (name && SOURCE_COLORS[
 
 const dateTime = new Intl.DateTimeFormat("en-PH", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: CLINIC_TIME_ZONE });
 const day = new Intl.DateTimeFormat("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: CLINIC_TIME_ZONE });
-const dayMonth = new Intl.DateTimeFormat("en-PH", { day: "numeric", month: "short", timeZone: CLINIC_TIME_ZONE });
+const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: CLINIC_TIME_ZONE });
 const time = new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: CLINIC_TIME_ZONE });
 export const formatLeadTime = (d: Date) => dateTime.format(d);
 export const formatLeadDay = (d: Date) => day.format(d);
@@ -69,3 +69,6 @@ export function nextStep(lead: Pick<LeadCard, "stage" | "assignee" | "nextAction
   if (date < today) return { text: `Overdue · ${action.toLowerCase()} ${formatLeadTime(next)}`, tone: "due" };
   return { text: `${action} due today, ${time.format(next)}`, tone: "due" };
 }
+
+/** A lead's treatments as one line, main one first. */
+export const treatmentNames = (lead: { interests: { name: string }[] }, empty = "Not set") => (lead.interests.length ? lead.interests.map((t) => t.name).join(", ") : empty);

@@ -51,11 +51,14 @@ export default async function CrwdforcePage({
     : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      data-fills-viewport
+      className="flex flex-col gap-4 inbox:min-h-0 inbox:flex-1"
+    >
       {data.status.connected ? null : (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#FDE3BD] px-4 py-3 text-sm text-[#5A3500]"
+          className="flex shrink-0 flex-wrap items-center gap-2 rounded-2xl bg-[#FDE3BD] px-4 py-3 text-sm text-[#5A3500]"
         >
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1">

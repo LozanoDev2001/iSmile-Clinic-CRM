@@ -1,84 +1,131 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { clinicToday } from "@/config/clinic";
-import { PrintButton } from "@/features/reports/components/print-button";
-import { LeadsView, OverviewView, SalesView, monthLong } from "@/features/reports/components/report-views";
+import { OverviewReportView } from "@/features/reports/components/overview-view";
+import { DownloadPdfButton } from "@/features/reports/components/download-pdf-button";
+import { ReportDocument } from "@/features/reports/components/report-document";
+import { pdfFileName, periodText } from "@/features/reports/report-pdf";
+import { PeriodToggle, ReportFilterBar } from "@/features/reports/components/report-filters";
+import { AnalyticsView } from "@/features/reports/components/analytics-view";
+import { ConsultantView } from "@/features/reports/components/consultant-view";
+import { CooReportView } from "@/features/reports/components/coo-view";
+import { SalesView } from "@/features/reports/components/sales-view";
+import { ServicesView } from "@/features/reports/components/services-view";
+import { RANGE_LABELS, appliedFilterLabels, filterParams, reportsHref, type ReportParams } from "@/features/reports/report-params";
 import { cn } from "@/lib/utils";
-import { REPORT_PERIODS } from "@backend/features/reports/reports.schema";
-import { addMonths, getLeadsReport, getOverview, getSalesReport } from "@backend/features/reports/reports.service";
-import type { ReportPeriod } from "@backend/features/reports/reports.types";
+import { getOverviewReport, getReportFilterOptions } from "@backend/features/reports/overview.service";
+import { reportFiltersSchema } from "@backend/features/reports/reports.schema";
+import { getPatientAnalytics } from "@backend/features/reports/analytics.service";
+import { getConsultantReport } from "@backend/features/reports/consultant.service";
+import { getCooReport } from "@backend/features/reports/coo.service";
+import { getSalesReport } from "@backend/features/reports/reports.service";
+import { getServicesReport } from "@backend/features/reports/services-report.service";
 import { pageCan } from "@backend/lib/authorization";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 export const metadata: Metadata = { title: "Reports" };
 
-const TABS = [
+const ALL_TABS = [
   { id: "overview", label: "Overview" },
-  { id: "sales", label: "Sales report" },
-  { id: "leads", label: "Leads report" },
+  { id: "analytics", label: "Analytics" },
+  { id: "sales", label: "Monthly sales report" },
+  { id: "services", label: "Services" },
+  { id: "coo", label: "Monthly COO report" },
+  { id: "consultant", label: "crwdForce consultant" },
+  { id: "ideal", label: "Ideal patient profile" },
 ] as const;
-type Tab = (typeof TABS)[number]["id"];
+type Tab = (typeof ALL_TABS)[number]["id"];
+// The sales report lists invoices, so it is hidden while billing is off.
+const TABS = ALL_TABS.filter((t) => BILLING_ENABLED || t.id !== "sales");
 
-const PERIOD_LABELS: Record<ReportPeriod, string> = { month: "This month", quarter: "Last 3 months", year: "This year" };
+// Tabs still being built show what they will hold instead of placeholder figures.
+const UPCOMING: Partial<Record<Tab, string>> = {
+  ideal: "The patients iSmile wants to attract, checked against the real patient base. For marketing direction only.",
+};
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ tab?: string; period?: string; month?: string }> }) {
+const OVERVIEW_TITLE = "Overview report";
+const updatedAt = new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { user, allowed } = await pageCan("reports.read");
   if (!allowed) return <AccessDenied />;
-  const params = await searchParams;
-  const tab: Tab = TABS.some((t) => t.id === params.tab) ? (params.tab as Tab) : "overview";
-  const period: ReportPeriod = (REPORT_PERIODS as readonly string[]).includes(params.period ?? "") ? (params.period as ReportPeriod) : "month";
+  const raw = await searchParams;
+  const params: ReportParams = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+  // The old Leads report link now opens Analytics.
+  const requested = params.tab === "leads" ? "analytics" : params.tab;
+  const tab: Tab = TABS.some((t) => t.id === requested) ? (requested as Tab) : "overview";
+  const upcoming = UPCOMING[tab];
   const thisMonth = clinicToday().slice(0, 7);
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month ?? "") && (params.month ?? "") <= thisMonth ? (params.month as string) : thisMonth;
-  const monthHref = (m: string) => `/reports?tab=${tab}&month=${m}`;
+
+  const filters = reportFiltersSchema.parse(params);
+  const filterQuery = filterParams(params);
+  const [overview, options] = tab === "overview" ? await Promise.all([getOverviewReport(user, params), getReportFilterOptions(user)]) : [null, null];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[28px] leading-tight font-normal tracking-[-0.01em] sm:text-[34px]">Reports</h1>
-          <p className="text-[13px] text-[#5E6B7E]">How the clinic is doing: revenue, collections, patients, bookings and leads</p>
-        </div>
-        {tab === "overview" ? (
-          <nav aria-label="Period" className="flex rounded-full bg-[#EEF1F5] p-1">
-            {REPORT_PERIODS.map((p) => (
-              <Link key={p} href={`/reports?period=${p}`} aria-current={period === p ? "page" : undefined} className={cn("rounded-full px-4 py-1.5 text-sm", period === p ? "bg-white font-medium shadow-sm" : "text-[#46566B]")}>
-                {PERIOD_LABELS[p]}
-              </Link>
-            ))}
-          </nav>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Link href={monthHref(addMonths(month, -1))} aria-label="Previous month" className="grid size-10 place-items-center rounded-full border border-[#D5DCE5] bg-white">
-              <ChevronLeft className="size-4" aria-hidden />
-            </Link>
-            <span className="min-w-36 text-center text-sm font-medium">{monthLong(month)}</span>
-            {month < thisMonth ? (
-              <Link href={monthHref(addMonths(month, 1))} aria-label="Next month" className="grid size-10 place-items-center rounded-full border border-[#D5DCE5] bg-white">
-                <ChevronRight className="size-4" aria-hidden />
-              </Link>
+      <div className="flex flex-wrap items-center gap-3.5 print:hidden">
+        <div className="flex grow flex-col gap-0.5">
+          <h1 className="text-[32px] leading-tight font-light tracking-[-0.01em] text-[#0E2A47]">Reports</h1>
+          <p className="text-[13px] text-[#5E6B7E]">
+            {overview ? (
+              <>
+                {RANGE_LABELS[filters.range]} · {periodText(overview.range)} · vs {periodText(overview.compare)} · updated {updatedAt.format(overview.generatedAt)}
+              </>
             ) : (
-              <span className="size-10" aria-hidden />
+              "How the clinic and Mia are performing"
             )}
-            <PrintButton label="Print or save as PDF" />
+          </p>
+        </div>
+        {overview ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodToggle active={filters.range} params={filterQuery} />
+            <DownloadPdfButton fileName={pdfFileName(OVERVIEW_TITLE, overview.range)} />
           </div>
-        )}
+        ) : null}
       </div>
-      <nav aria-label="Report sections" className="flex gap-1 border-b border-[#E3E7ED] print:hidden">
-        {TABS.map((t) => (
-          <Link
-            key={t.id}
-            href={t.id === "overview" ? "/reports" : `/reports?tab=${t.id}`}
-            aria-current={tab === t.id ? "page" : undefined}
-            className={cn("-mb-px border-b-[3px] px-4 py-3 text-sm font-medium", tab === t.id ? "border-[#F39A1E] text-[#0E2A47]" : "border-transparent text-[#5E6B7E]")}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-      {tab === "overview" ? <OverviewView overview={await getOverview(user, { period })} /> : null}
-      {tab === "sales" ? <SalesView report={await getSalesReport(user, { month })} /> : null}
-      {tab === "leads" ? <LeadsView report={await getLeadsReport(user, { month })} /> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <nav aria-label="Report sections" className="flex flex-wrap gap-1 rounded-full bg-white p-1.5 shadow-[0_1px_2px_rgba(14,42,71,0.04)]">
+          {TABS.map((t) => (
+            <Link
+              key={t.id}
+              href={t.id === "overview" ? reportsHref(filterQuery) : `/reports?tab=${t.id}`}
+              aria-current={tab === t.id ? "page" : undefined}
+              className={cn("inline-flex h-9 items-center rounded-full px-4 text-sm", tab === t.id ? "bg-[#1D5296] font-medium text-white" : "text-[#46566B] hover:bg-[#F4F6F9]")}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </nav>
+        {overview && options ? <ReportFilterBar filters={filters} options={options} /> : null}
+      </div>
+
+      {overview && options ? (
+        <ReportDocument
+          title={OVERVIEW_TITLE}
+          period={overview.range}
+          details={[RANGE_LABELS[filters.range], `vs ${periodText(overview.compare)}`, ...appliedFilterLabels(filters, options)]}
+          generatedAt={overview.generatedAt}
+        >
+          {/* Keyed by the filters so every period or filter click replays the counting and chart animations. */}
+          <OverviewReportView key={new URLSearchParams(filterQuery as Record<string, string>).toString()} report={overview} />
+        </ReportDocument>
+      ) : null}
+      {tab === "sales" ? <SalesView key={month} report={await getSalesReport(user, { month })} thisMonth={thisMonth} /> : null}
+      {tab === "services" ? <ServicesView key={month} report={await getServicesReport(user, { month })} thisMonth={thisMonth} /> : null}
+      {/* Keyed by the query so every range or chart click replays the bar animations. */}
+      {tab === "analytics" ? <AnalyticsView key={JSON.stringify(params)} report={await getPatientAnalytics(user, params)} /> : null}
+      {tab === "coo" ? <CooReportView key={JSON.stringify(params)} report={await getCooReport(user, params)} /> : null}
+      {tab === "consultant" ? <ConsultantView key={JSON.stringify(params)} report={await getConsultantReport(user, params)} /> : null}
+      {upcoming ? (
+        <section className="flex flex-col gap-2 rounded-[24px] bg-white p-6 shadow-[0_1px_2px_rgba(14,42,71,0.04)]">
+          <span className="text-[11px] font-semibold tracking-[0.08em] text-[#A55A00] uppercase">Coming next</span>
+          <h2 className="text-lg font-medium text-[#0E2A47]">{TABS.find((t) => t.id === tab)?.label}</h2>
+          <p className="max-w-2xl text-sm text-[#46566B]">{upcoming}</p>
+        </section>
+      ) : null}
     </div>
   );
 }

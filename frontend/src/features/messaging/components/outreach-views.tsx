@@ -12,6 +12,7 @@ import { saveGreetingAction, saveSavedRepliesAction, sendBroadcastAction, sendGr
 import { TEMPLATE_TOKENS } from "@backend/features/messaging/messaging.templates";
 import type { AudiencePreview, BroadcastAudience, BroadcastSummary, Celebrant, GreetingSent, SavedReply } from "@backend/features/messaging/messaging.types";
 import { DELIVERY_LABELS } from "../messaging-state";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 const card = "glass-card flex min-w-0 flex-col gap-3 rounded-[24px] p-5";
 const primary = "fill-orange h-11 self-start rounded-full px-5 text-sm font-medium text-[#0E2A47] disabled:opacity-50";
@@ -110,7 +111,7 @@ export function BirthdaysView({ celebrants, sent, greeting, canSend }: { celebra
 const AUDIENCE_LABELS: Record<BroadcastAudience, string> = {
   all: "All patients",
   kids: "Kids (12 and under)",
-  seniors: "Seniors and PWD",
+  seniors: BILLING_ENABLED ? "Seniors and PWD" : "Seniors (60 and over)",
   birthdays_month: "Birthdays this month",
   recall: "No visit in 6+ months (recall)",
 };

@@ -18,13 +18,18 @@ export interface Installment {
   status: InstallmentStatus;
   overdue: boolean;
   paidAt: Date | null;
+  /** How the installment was paid; null until it is paid. */
+  paymentMethod: string | null;
 }
 
 export interface PlanSummary {
   id: string;
   patient: PatientRef;
   invoice: { id: string; number: string } | null;
+  /** First service on the plan's invoice, e.g. "Metal braces". */
+  treatment: string | null;
   status: PlanStatus;
+  overdueCount: number;
   total: number;
   paidAmount: number;
   monthly: number;

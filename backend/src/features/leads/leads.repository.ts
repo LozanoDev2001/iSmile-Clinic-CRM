@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@backend/generated/prisma/client";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import type { LeadCard, LeadStage, LeadStatus } from "./leads.types";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 type ClosedStatus = Exclude<LeadStatus, "open">;
 type DateRange = { from: Date; to: Date };
@@ -26,6 +27,7 @@ const cardSelect = {
   contact: { select: { fullName: true, phone: true } },
   source: { select: { id: true, name: true } },
   interestedService: { select: { id: true, name: true } },
+  services: { select: { service: { select: { id: true, name: true, active: true, price: true } } }, orderBy: { position: "asc" } },
   assignedTo: { select: { id: true, fullName: true } },
 } satisfies Prisma.LeadSelect;
 
@@ -42,13 +44,16 @@ export function toCard(row: CardRow): LeadCard {
     message: row.message,
     source: row.source,
     interest: row.interestedService,
+    // Mapped field by field: prices stay on the server (Decimal is not sent to the browser).
+    interests: row.services.map((s) => ({ id: s.service.id, name: s.service.name, active: s.service.active })),
     assignee: row.assignedTo && { id: row.assignedTo.id, name: row.assignedTo.fullName },
     nextActionAt: row.nextActionAt,
     attempts: row.attempts,
     createdAt: row.createdAt,
     closedAt: row.closedAt,
     closedReason: row.closedReason,
-    wonValue: row.wonValue?.toNumber() ?? null,
+    // Deal value comes from prices, so it is not sent while billing is off.
+    wonValue: BILLING_ENABLED ? (row.wonValue?.toNumber() ?? null) : null,
   };
 }
 
@@ -69,7 +74,7 @@ export type LeadDetailRow = NonNullable<Awaited<ReturnType<typeof leadsRepositor
 
 function searchWhere(search: string | undefined): Prisma.LeadWhereInput {
   if (!search) return {};
-  return { OR: [{ contact: { fullName: { contains: search } } }, { contact: { phone: { contains: search } } }, { interestedService: { name: { contains: search } } }] };
+  return { OR: [{ contact: { fullName: { contains: search } } }, { contact: { phone: { contains: search } } }, { services: { some: { service: { name: { contains: search } } } } }] };
 }
 
 export const leadsRepository = {
@@ -120,20 +125,35 @@ export const leadsRepository = {
   async contactByPhone(clinicId: string, digits: string, tx: TransactionClient) {
     const candidates = await tx.contact.findMany({
       where: { clinicId, phone: { contains: digits.slice(-7) } },
-      select: { id: true, phone: true, patient: { select: { id: true, patientNo: true } }, leads: { where: { status: "open" }, select: { id: true }, take: 1 } },
+      select: { id: true, fullName: true, phone: true, patient: { select: { id: true, patientNo: true } }, leads: { where: { status: "open" }, select: { id: true }, take: 1 } },
     });
     return candidates.find((c) => (c.phone ?? "").replace(/\D/g, "").endsWith(digits.slice(-10))) ?? null;
   },
 
-  createContact(clinicId: string, data: { fullName: string; phone: string | null; email: string | null; preferredChannel: string | null }, tx: TransactionClient) {
+  createContact(clinicId: string, data: { fullName: string; phone: string | null; email: string | null; preferredChannel: string | null; city?: string | null }, tx: TransactionClient) {
     return tx.contact.create({ data: { clinicId, contactType: "lead", ...data }, select: { id: true } });
   },
 
+  setContactCity(contactId: string, city: string, tx: TransactionClient) {
+    return tx.contact.update({ where: { id: contactId }, data: { city }, select: { id: true } });
+  },
+
   create(
-    data: { clinicId: string; contactId: string; sourceId: string | null; interestedServiceId: string | null; message: string | null; hot: boolean; assignedToId: string | null; stage: LeadStage; nextActionAt: Date | null },
+    data: { clinicId: string; contactId: string; sourceId: string | null; interestedServiceIds: string[]; message: string | null; hot: boolean; assignedToId: string | null; stage: LeadStage; nextActionAt: Date | null },
     tx: TransactionClient,
   ) {
-    return tx.lead.create({ data, select: { id: true } });
+    const { interestedServiceIds, ...rest } = data;
+    return tx.lead.create({
+      data: { ...rest, interestedServiceId: interestedServiceIds[0] ?? null, services: { create: interestedServiceIds.map((serviceId, position) => ({ serviceId, position })) } },
+      select: { id: true },
+    });
+  },
+
+  /** Replaces the lead's treatments in order; interested_service_id follows the first. */
+  async setServices(leadId: string, serviceIds: string[], tx: TransactionClient) {
+    await tx.leadService.deleteMany({ where: { leadId } });
+    if (serviceIds.length) await tx.leadService.createMany({ data: serviceIds.map((serviceId, position) => ({ leadId, serviceId, position })) });
+    await tx.lead.update({ where: { id: leadId }, data: { interestedServiceId: serviceIds[0] ?? null }, select: { id: true } });
   },
 
   update(id: string, data: Prisma.LeadUncheckedUpdateInput, tx: TransactionClient) {

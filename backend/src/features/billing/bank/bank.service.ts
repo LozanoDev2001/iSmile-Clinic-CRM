@@ -48,26 +48,28 @@ export async function getCollections(user: AuthUser): Promise<CollectionsBoard> 
   assertBillingTab(user, "collections");
   const today = clinicToday();
   const monthStart = `${today.slice(0, 7)}-01`;
-  const [totals, accounts, deposits, unmatchedDeposits, unseenRows] = await Promise.all([
-    bankRepository.methodTotals(user.clinicId, clinicInstant(monthStart), clinicInstant(addDays(today, 1))),
-    bankRepository.accounts(user.clinicId),
+  const tomorrow = clinicInstant(addDays(today, 1));
+  const monthFrom = clinicInstant(monthStart);
+  const [totals, todayTotals, matched, deposits, unseenRows] = await Promise.all([
+    bankRepository.methodTotals(user.clinicId, monthFrom, tomorrow),
+    bankRepository.methodTotals(user.clinicId, clinicInstant(today), tomorrow),
+    bankRepository.matchedInRange(user.clinicId, monthFrom, tomorrow),
     bankRepository.recentDeposits(user.clinicId),
-    bankRepository.unmatchedDepositTotals(user.clinicId),
     bankRepository.unseenPayments(user.clinicId),
   ]);
 
-  const total = round2(totals.reduce((s, t) => s + (t._sum.amount?.toNumber() ?? 0), 0));
+  const fees = new Map<string, number>();
+  for (const d of matched) {
+    if (!d.matchedPayment) continue;
+    const fee = d.matchedPayment.amount.toNumber() - d.amount.toNumber();
+    if (fee > 0) fees.set(d.matchedPayment.method, round2((fees.get(d.matchedPayment.method) ?? 0) + fee));
+  }
   const unseenPayments = unseenRows.map(toMatchable);
   return {
     monthStart,
-    total,
-    byMethod: totals
-      .map((t) => {
-        const amount = t._sum.amount?.toNumber() ?? 0;
-        return { method: t.method as PaymentMethod, amount, count: t._count, share: total ? Math.round((amount / total) * 100) : 0 };
-      })
-      .sort((a, b) => b.amount - a.amount),
-    accounts: accounts.map((a) => ({ id: a.id, label: a.label, lastFour: a.lastFour, deposits: a._count.bankTransactions })),
+    today,
+    todayByMethod: todayTotals.map((t) => ({ method: t.method as PaymentMethod, amount: t._sum.amount?.toNumber() ?? 0 })),
+    byMethod: totals.map((t) => ({ method: t.method as PaymentMethod, amount: t._sum.amount?.toNumber() ?? 0, count: t._count, fees: fees.get(t.method) ?? 0 })),
     deposits: deposits.map((d) => {
       const postedOn = fromDateColumn(d.postedOn);
       const amount = d.amount.toNumber();
@@ -82,7 +84,6 @@ export async function getCollections(user: AuthUser): Promise<CollectionsBoard> 
         suggestions: d.matchedPayment ? [] : suggestionsFor(postedOn, amount, unseenPayments),
       };
     }),
-    unmatchedDeposits,
     unseenPayments,
     canEdit: can(user, "billing.update"),
   };

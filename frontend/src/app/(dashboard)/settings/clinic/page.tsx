@@ -13,7 +13,8 @@ export default async function ClinicProfilePage() {
   if (!allowed) return <AccessDenied />;
 
   const [profile, services] = await Promise.all([getClinicProfile(user), listServices(user)]);
-  const servicesOffered = services.filter((s) => s.kind === "service").map((s) => s.name);
+  // Only active dental services are offered; inactive drafts and medicines or products are left out.
+  const servicesOffered = services.filter((s) => s.kind === "service" && s.active).map((s) => ({ id: s.id, name: s.name }));
 
   return (
     <SettingsShell>

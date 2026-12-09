@@ -54,7 +54,7 @@ const planRow = (patch: Record<string, unknown> = {}) => ({
   createdAt: new Date(),
   invoiceId: INVOICE_ID,
   patient: { id: "p1", patientNo: "P-0001", contact: { fullName: "Maria Lopez" } },
-  invoice: { id: INVOICE_ID, number: "SI-0000001" },
+  invoice: { id: INVOICE_ID, number: "SI-0000001", invoiceItems: [{ description: "Metal braces" }] },
   paymentInstallments: [installment(INST_1, "2099-01-10"), installment(INST_2, "2099-02-10")],
   ...patch,
 });

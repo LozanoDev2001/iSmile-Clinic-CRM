@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
 import { requireAuth } from "@backend/lib/authorization";
-import { cancelInvoice, checkout, decideVoidRequest, recordPayment } from "./billing.service";
-import type { CheckoutInput, InvoiceSummary, PaymentInput } from "./billing.types";
+import { cancelInvoice, checkout, decideVoidRequest, getCheckoutPatient, recordPayment } from "./billing.service";
+import type { CheckoutInput, CheckoutPatient, InvoiceSummary, PaymentInput } from "./billing.types";
 
 // Invoices show in Billing, the calendar, patient files and the dashboard.
 const revalidate = () => revalidatePath("/", "layout");
@@ -39,4 +39,8 @@ export async function decideVoidRequestAction(invoiceId: string, approve: boolea
     revalidate();
     return undefined;
   }, approve ? "Invoice cancelled." : "Request declined. The invoice stays.");
+}
+
+export async function checkoutPatientAction(patientId: string): Promise<ActionResult<CheckoutPatient>> {
+  return runAction(async () => getCheckoutPatient(await requireAuth(), patientId));
 }

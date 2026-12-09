@@ -5,12 +5,11 @@ import { CLINIC_A, makeUser } from "../helpers/fixtures";
 const mocks = vi.hoisted(() => ({
   bank: {
     methodTotals: vi.fn(),
-    accounts: vi.fn(),
+    matchedInRange: vi.fn(),
     createAccount: vi.fn(),
     accountExists: vi.fn(),
     createDeposit: vi.fn(),
     recentDeposits: vi.fn(),
-    unmatchedDepositTotals: vi.fn(),
     unseenPayments: vi.fn(),
     lockDeposit: vi.fn(),
     lockMatchablePayment: vi.fn(),
@@ -51,11 +50,13 @@ beforeEach(() => {
     { method: "gcash", _sum: { amount: dec(3000) }, _count: 2 },
     { method: "cash", _sum: { amount: dec(1000) }, _count: 1 },
   ]);
-  mocks.bank.accounts.mockResolvedValue([{ id: ACCOUNT_ID, label: "BDO", lastFour: "1234", _count: { bankTransactions: 1 } }]);
+  mocks.bank.matchedInRange.mockResolvedValue([
+    { amount: dec(1960), matchedPayment: { amount: dec(2000), method: "gcash" } },
+    { amount: dec(1000), matchedPayment: { amount: dec(990), method: "gcash" } },
+  ]);
   mocks.bank.recentDeposits.mockResolvedValue([
     { id: DEPOSIT_ID, postedOn: new Date("2026-11-10T00:00:00Z"), amount: dec(1500), reference: null, description: null, bankAccount: { id: ACCOUNT_ID, label: "BDO", lastFour: "1234" }, matchedPayment: null },
   ]);
-  mocks.bank.unmatchedDepositTotals.mockResolvedValue({ count: 1, amount: 1500 });
   mocks.bank.unseenPayments.mockResolvedValue([paymentRow("near", 1500, "2026-11-09T02:00:00Z"), paymentRow("far", 1500, "2026-10-01T02:00:00Z"), paymentRow("other", 900, "2026-11-10T02:00:00Z")]);
   mocks.bank.createAccount.mockResolvedValue({ id: ACCOUNT_ID });
   mocks.bank.createDeposit.mockResolvedValue({ id: DEPOSIT_ID });
@@ -65,12 +66,12 @@ beforeEach(() => {
 });
 
 describe("getCollections", () => {
-  it("totals the month by method and suggests same-amount payments within a week", async () => {
+  it("totals the month by method with fees, and suggests same-amount payments within a week", async () => {
     const board = await getCollections(accounts);
-    expect(board.total).toBe(4000);
+    // A deposit larger than its payment is not a fee.
     expect(board.byMethod).toEqual([
-      { method: "gcash", amount: 3000, count: 2, share: 75 },
-      { method: "cash", amount: 1000, count: 1, share: 25 },
+      { method: "gcash", amount: 3000, count: 2, fees: 40 },
+      { method: "cash", amount: 1000, count: 1, fees: 0 },
     ]);
     expect(board.deposits[0].suggestions.map((s) => s.id)).toEqual(["near"]);
     expect(mocks.bank.recentDeposits).toHaveBeenCalledWith(CLINIC_A);

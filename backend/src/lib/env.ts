@@ -22,6 +22,8 @@ const schema = z
     APP_URL: z.url().default("http://localhost:3000"),
     SESSION_MAX_AGE_HOURS: z.coerce.number().int().min(1).max(72).default(8),
     SESSION_REMEMBER_HOURS: z.coerce.number().int().min(1).max(720).default(72),
+    // Read notifications older than this are deleted; unread ones are kept until read or expired.
+    NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
 
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default(isProduction ? "info" : "debug"),
 
@@ -32,6 +34,10 @@ const schema = z
     EMAIL_FROM: z.string().default("iSmile CRM <no-reply@ismile.local>"),
     // Mia (crwdForce) drafts replies with Claude; without a key she shows as not connected.
     ANTHROPIC_API_KEY: z.string().optional(),
+    // Viber through Infobip; without all three, outgoing Viber replies are simulated in development or left for staff to send.
+    INFOBIP_API_KEY: z.string().optional(),
+    INFOBIP_BASE_URL: z.string().optional(),
+    INFOBIP_VIBER_SENDER: z.string().optional(),
   })
   .superRefine((value, ctx) => {
     // Password reset and invitations depend on email in production. Checked

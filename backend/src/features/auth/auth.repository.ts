@@ -88,6 +88,24 @@ export const authRepository = {
     return prisma.user.update({ where: { id }, data, select: { id: true, fullName: true, clinicId: true } });
   },
 
+  /** Public-safe account facts for the user's own profile page. */
+  async accountSummary(id: string, currentSessionId: string) {
+    const [user, previous, activeSessions] = await Promise.all([
+      prisma.user.findUnique({ where: { id }, select: { jobTitle: true, staffCode: true } }),
+      prisma.securitySession.findFirst({ where: { userId: id, id: { not: currentSessionId } }, select: { createdAt: true }, orderBy: { createdAt: "desc" } }),
+      prisma.securitySession.count({ where: { userId: id, revokedAt: null, expiresAt: { gt: new Date() } } }),
+    ]);
+    return { jobTitle: user?.jobTitle ?? null, staffCode: user?.staffCode ?? null, previousSignInAt: previous?.createdAt ?? null, activeSessions };
+  },
+
+  findPhoto(id: string) {
+    return prisma.user.findUnique({ where: { id }, select: { photo: true } });
+  },
+
+  updatePhoto(id: string, photo: string | null, tx: TransactionClient) {
+    return tx.user.update({ where: { id }, data: { photo }, select: { id: true } });
+  },
+
   /** Wrong passwords since the last successful sign-in, unlock or password reset. */
   async countRecentFailedLogins(userId: string, failedAction: string, resetActions: string[]) {
     const lastReset = await prisma.auditLog.findFirst({

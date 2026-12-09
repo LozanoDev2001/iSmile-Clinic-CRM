@@ -74,7 +74,18 @@ describe("per-user overrides (user_permission_overrides)", () => {
     ]);
     expect(access.billing.level).toBe("VIEW");
     expect(access.patients.tabs).not.toContain("visit_history");
-    expect(permissionsFor(access)).not.toContain("patients.medical.read");
+    expect(permissionsFor(access, "DENTIST")).not.toContain("patients.medical.read");
+  });
+
+  it("never lets a dentist book or add patients, even with full access", () => {
+    const access = roleTemplate("DENTIST");
+    expect(access.calendar.level).toBe("FULL");
+    expect(access.patients.level).toBe("FULL");
+    const permissions = permissionsFor(access, "DENTIST");
+    expect(permissions).not.toContain("appointments.create");
+    expect(permissions).not.toContain("patients.create");
+    expect(permissions).toEqual(expect.arrayContaining(["appointments.read", "appointments.update", "patients.read", "patients.update"]));
+    expect(permissionsFor(roleTemplate("FRONT_DESK"), "FRONT_DESK")).toEqual(expect.arrayContaining(["appointments.create", "patients.create"]));
   });
 
   it("computes the minimal overrides for a wanted access map", () => {

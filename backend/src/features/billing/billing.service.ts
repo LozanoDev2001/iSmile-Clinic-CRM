@@ -4,8 +4,11 @@ import { addDays, ageFrom, clinicInstant, clinicToday } from "@backend/config/cl
 import { appointmentIdSchema } from "@backend/features/appointments/appointment.schema";
 import { appointmentsRepository } from "@backend/features/appointments/appointments.repository";
 import { catalogRepository } from "@backend/features/catalog/catalog.repository";
+import { toServiceKind } from "@backend/features/catalog/catalog.types";
 import { patientIdSchema } from "@backend/features/patients/patient.schema";
+import { careTeamRepository } from "@backend/features/care-team/care-team.repository";
 import { patientsRepository } from "@backend/features/patients/patients.repository";
+import { NotificationOutbox } from "@backend/features/notifications/notifications.service";
 import { settingsRepository } from "@backend/features/settings/settings.repository";
 import { clinicProfileFrom, type ClinicProfile } from "@backend/features/settings/settings.types";
 import { Prisma } from "@backend/generated/prisma/client";
@@ -13,14 +16,16 @@ import { assertPermission, can, recordScope, type AuthUser } from "@backend/lib/
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
-import { calculateInvoice, round2, type InvoiceTotals } from "./billing.calc";
+import { calculateInvoice, round2 } from "./billing.calc";
 import { billingRepository, toSummary, type InvoiceDetailRow } from "./billing.repository";
 import { checkoutSchema, invoiceIdSchema, listInvoicesQuerySchema, paymentInputSchema, voidDecisionSchema, voidReasonSchema } from "./billing.schema";
 import type {
   BillingOverview,
   CheckoutContext,
   CheckoutInput,
+  CheckoutPatient,
   InvoiceDetail,
+  InvoiceList,
   InvoiceStatus,
   InvoiceSummary,
   PatientBilling,
@@ -51,26 +56,45 @@ async function invoiceableVisit(user: AuthUser, appointmentId: string, tx: Trans
   return visit;
 }
 
+const invoiceNumber = (n: number) => `SI-${String(n).padStart(7, "0")}`;
+
+async function checkoutPatient(user: AuthUser, patientId: string): Promise<CheckoutPatient> {
+  const scope = recordScope(user);
+  const [patient, visits] = await Promise.all([patientsRepository.findFile(scope, patientId, false, new Date()), appointmentsRepository.uninvoicedCompleted(scope, patientId)]);
+  if (!patient) throw Errors.notFound("patient");
+  const dob = patient.dob ? patient.dob.toISOString().slice(0, 10) : null;
+  return { id: patient.id, name: patient.contact.fullName, patientNo: patient.patientNo, payer: patient.payer, scPwdId: patient.scPwdId, age: ageFrom(dob), visits: visits.map((v) => ({ id: v.id, startsAt: v.startsAt, dentistId: v.dentistId, serviceIds: v.services.map((s) => s.serviceId) })) };
+}
+
+/** Payer and discount details of the patient chosen on the invoice form. */
+export async function getCheckoutPatient(user: AuthUser, rawId: unknown): Promise<CheckoutPatient> {
+  assertPermission(user, "billing.create");
+  return checkoutPatient(user, patientIdSchema.parse(rawId));
+}
+
 export async function getCheckoutContext(user: AuthUser, query: { patientId?: string; appointmentId?: string }): Promise<CheckoutContext> {
   assertPermission(user, "billing.create");
   const visit = query.appointmentId ? await invoiceableVisit(user, appointmentIdSchema.parse(query.appointmentId)) : null;
-  const patientId = visit?.patientId ?? patientIdSchema.parse(query.patientId);
-  const [patient, services, vatRegistered] = await Promise.all([
-    patientsRepository.findFile(recordScope(user), patientId, false, new Date()),
+  const patientId = visit?.patientId ?? (query.patientId ? patientIdSchema.parse(query.patientId) : null);
+  const [patient, services, dentists, vatRegistered, lastNumber, [patientCount]] = await Promise.all([
+    patientId ? checkoutPatient(user, patientId) : null,
     catalogRepository.listActive(user.clinicId),
+    careTeamRepository.eligibleDentists(user.clinicId),
     isVatRegistered(user.clinicId),
+    billingRepository.maxInvoiceNumber(user.clinicId, prisma),
+    patientsRepository.counts(recordScope(user), new Date()),
   ]);
-  if (!patient) throw Errors.notFound("patient");
-  const dob = patient.dob ? patient.dob.toISOString().slice(0, 10) : null;
   return {
-    patient: { id: patient.id, name: patient.contact.fullName, patientNo: patient.patientNo, payer: patient.payer, scPwdId: patient.scPwdId, age: ageFrom(dob) },
-    appointment: visit && { id: visit.id, startsAt: visit.startsAt, dentistName: visit.dentist?.fullName ?? null, serviceId: visit.service?.id ?? null },
-    services: services.map((s) => ({ id: s.id, name: s.name, price: s.price.toNumber(), kind: s.kind === "product" ? "product" : "service", hmoCoverable: s.hmoCoverable })),
+    patient,
+    appointment: visit && { id: visit.id, startsAt: visit.startsAt, dentistId: visit.dentistId, serviceIds: visit.services.map((s) => s.service.id) },
+    services: services.map((s) => ({ id: s.id, name: s.name, price: s.price.toNumber(), kind: toServiceKind(s.kind), hmoCoverable: s.hmoCoverable })),
+    dentists: dentists.map((d) => ({ id: d.id, name: d.fullName })),
     vatRegistered,
+    nextNumber: invoiceNumber(lastNumber + 1),
+    patientCount,
   };
 }
 
-const lineTaxType = (totals: InvoiceTotals) => (totals.vat > 0 ? "vat" : totals.vatExemptSales > 0 ? "exempt" : "non_vat");
 
 export async function checkout(user: AuthUser, input: CheckoutInput): Promise<{ id: string; number: string }> {
   assertPermission(user, "billing.create");
@@ -84,17 +108,27 @@ export async function checkout(user: AuthUser, input: CheckoutInput): Promise<{ 
 
       const visit = data.appointmentId ? await lockVisit(user, data.appointmentId, tx) : null;
       if (visit && visit.patientId !== data.patientId) throw Errors.validation({ appointmentId: ["This visit belongs to another patient."] });
+      if (data.dentistId && !(await patientsRepository.isClinicDentist(user.clinicId, data.dentistId, tx))) throw Errors.validation({ dentistId: ["Choose a dentist from the list"] });
 
       const ids = [...new Set(data.lines.map((l) => l.serviceId))];
       const services = new Map((await catalogRepository.findActiveByIds(user.clinicId, ids, tx)).map((s) => [s.id, s]));
-      if (services.size !== ids.length) throw Errors.validation({ lines: ["A service is no longer on the price list. Remove it and add it again."] });
+      if (services.size !== ids.length) throw Errors.validation({ lines: ["A service is no longer on the service list. Remove it and add it again."] });
 
+      // The dentist's own price applies where they have one; otherwise the price list's.
+      const dentistId = data.dentistId ?? visit?.dentistId ?? null;
+      const ownPrices = dentistId ? await catalogRepository.priceOverrides(dentistId, ids, tx) : new Map<string, number>();
       const priced = data.lines.flatMap((l) => {
         const service = services.get(l.serviceId);
-        return service ? [{ ...l, service, unitPrice: service.price.toNumber() }] : [];
+        return service ? [{ ...l, service, unitPrice: ownPrices.get(l.serviceId) ?? service.price.toNumber() }] : [];
       });
+      // Services added while billing was off are at ₱0 until someone sets a price.
+      const unpriced = priced.find((l) => l.unitPrice <= 0);
+      if (unpriced) {
+        const message = `${unpriced.service.name} has no price yet. Set it in Settings › Services & prices first.`;
+        throw Errors.validation({ lines: [message] }, message);
+      }
       const totals = calculateInvoice({
-        lines: priced.map((l) => ({ unitPrice: l.unitPrice, qty: l.qty, hmoCoverable: l.service.hmoCoverable })),
+        lines: priced.map((l) => ({ unitPrice: l.unitPrice, qty: l.qty, hmoCoverable: l.service.hmoCoverable, vatExempt: l.service.taxClass === "vat_exempt" })),
         discountType: data.discountType,
         hmo: data.hmo,
         vatRegistered: await isVatRegistered(user.clinicId, tx),
@@ -102,8 +136,7 @@ export async function checkout(user: AuthUser, input: CheckoutInput): Promise<{ 
       const paid = data.payment?.amount ?? 0;
       if (paid > totals.patientDue) throw Errors.validation({ payment: [`The patient owes ${totals.patientDue.toFixed(2)}; take that amount or less.`] }, "The payment is more than the patient owes.");
 
-      const number = `SI-${String((await billingRepository.maxInvoiceNumber(user.clinicId, tx)) + 1).padStart(7, "0")}`;
-      const taxType = lineTaxType(totals);
+      const number = invoiceNumber((await billingRepository.maxInvoiceNumber(user.clinicId, tx)) + 1);
       const invoice = await billingRepository.createInvoice(
         user.clinicId,
         {
@@ -116,12 +149,13 @@ export async function checkout(user: AuthUser, input: CheckoutInput): Promise<{ 
           discountIdNo: data.discountType === "none" ? null : data.discountIdNo,
           totals,
           createdById: user.id,
+          dentistId,
           items: priced.map((l, i) => ({
             serviceId: l.serviceId,
             description: l.toothCode ? `${l.service.name}, tooth ${l.toothCode}` : l.service.name,
             qty: l.qty,
             unitPrice: l.unitPrice,
-            taxType,
+            taxType: totals.lines[i].taxType,
             amount: totals.lines[i].amount,
             discount: totals.lines[i].discount,
           })),
@@ -145,6 +179,7 @@ export async function checkout(user: AuthUser, input: CheckoutInput): Promise<{ 
             { clinicId: user.clinicId, patientId: data.patientId, dentistId: visit.dentistId, encounterId: encounter.id, items: treatments.map((l) => ({ serviceId: l.serviceId, toothCode: l.toothCode, qty: l.qty, unitPrice: l.unitPrice })) },
             tx,
           );
+          await careTeamRepository.completePlanned(data.patientId, treatments.map((l) => l.serviceId), visit.dentistId, tx);
         }
       }
       await audit(
@@ -173,7 +208,7 @@ function toDetail(row: InvoiceDetailRow): InvoiceDetail {
   const pending = row.invoiceVoidRequests[0];
   return {
     ...toSummary(row),
-    lines: row.invoiceItems.map((i) => ({ description: i.description, qty: i.qty.toNumber(), unitPrice: i.unitPrice.toNumber(), amount: i.lineTotal.toNumber(), discount: i.discount.toNumber() })),
+    lines: row.invoiceItems.map((i) => ({ description: i.description, taxType: i.taxType, qty: i.qty.toNumber(), unitPrice: i.unitPrice.toNumber(), amount: i.lineTotal.toNumber(), discount: i.discount.toNumber() })),
     payments: row.paymentAllocations.map(({ payment: p }) => ({
       id: p.id,
       amount: p.amount.toNumber(),
@@ -190,7 +225,7 @@ function toDetail(row: InvoiceDetailRow): InvoiceDetail {
     vatExemptSales: row.vatExemptSales.toNumber(),
     vat: row.taxTotal.toNumber(),
     loaNo: row.claims[0]?.loaNo ?? null,
-    dentistName: row.appointment?.dentist?.fullName ?? null,
+    dentistName: row.dentist?.fullName ?? row.appointment?.dentist?.fullName ?? null,
     appointmentId: row.appointmentId,
     createdBy: row.createdBy?.fullName ?? null,
     voidReason: row.voidReason,
@@ -214,9 +249,15 @@ export async function getInvoice(user: AuthUser, rawId: unknown): Promise<Invoic
   return toDetail(row);
 }
 
-export async function listInvoices(user: AuthUser, rawQuery: unknown) {
+export async function listInvoices(user: AuthUser, rawQuery: unknown): Promise<InvoiceList> {
   assertPermission(user, "billing.read");
-  return billingRepository.list(user.clinicId, listInvoicesQuerySchema.parse(rawQuery));
+  const [list, counts, range] = await Promise.all([
+    billingRepository.list(user.clinicId, listInvoicesQuerySchema.parse(rawQuery)),
+    billingRepository.filterCounts(user.clinicId),
+    billingRepository.seriesRange(user.clinicId),
+  ]);
+  const series = range.count ? { first: invoiceNumber(range.lo), last: invoiceNumber(range.hi), noGaps: range.hi - range.lo + 1 === range.count } : null;
+  return { ...list, counts, series };
 }
 
 export async function recordPayment(user: AuthUser, rawId: unknown, input: PaymentInput): Promise<InvoiceSummary> {
@@ -258,30 +299,49 @@ export async function cancelInvoice(user: AuthUser, rawId: unknown, input: unkno
   assertPermission(user, "billing.update");
   const id = invoiceIdSchema.parse(rawId);
   const { reason } = voidReasonSchema.parse(input);
-  return prisma.$transaction(async (tx) => {
+  const outbox = new NotificationOutbox();
+  const result = await prisma.$transaction(async (tx) => {
     await billingRepository.lock(id, tx);
     const row = await billingRepository.findSummary(user.clinicId, id, tx);
     if (!row) throw Errors.notFound("invoice");
     if (row.status === "void") throw Errors.conflict("This invoice is already cancelled.");
     const entry = { resourceType: "invoice", resourceId: id, actorId: user.id, clinicId: user.clinicId, metadata: { number: row.number, reason } };
+    const origin = { clinicId: user.clinicId, actorId: user.id };
 
     if (can(user, "billing.approve")) {
+      const pending = await billingRepository.pendingVoidRequest(id, tx);
       await billingRepository.voidInvoice(id, reason, tx);
       await billingRepository.decideVoidRequests(id, "approved", user.id, tx);
       await audit({ ...entry, action: AUDIT_ACTIONS.INVOICE_VOIDED }, tx);
+      if (pending) await settleVoidRequest(tx, outbox, { invoiceId: id, number: row.number, requestId: pending.id, requesterId: pending.requestedById, approved: true, deciderName: user.name }, origin);
       return { voided: true };
     }
     if (await billingRepository.pendingVoidRequest(id, tx)) throw Errors.conflict("A cancellation request for this invoice is already waiting.");
-    await billingRepository.createVoidRequest({ clinicId: user.clinicId, invoiceId: id, requestedById: user.id, reason }, tx);
+    const request = await billingRepository.createVoidRequest({ clinicId: user.clinicId, invoiceId: id, requestedById: user.id, reason }, tx);
     await audit({ ...entry, action: AUDIT_ACTIONS.INVOICE_VOID_REQUESTED }, tx);
+    await outbox.notify(tx, "invoice.void_requested", { invoiceId: id, number: row.number, requestId: request.id, requesterName: user.name }, origin);
     return { voided: false };
   });
+  outbox.publish();
+  return result;
+}
+
+/** Tells the requester the outcome and clears the request from every approver's list. */
+async function settleVoidRequest(
+  tx: TransactionClient,
+  outbox: NotificationOutbox,
+  decision: { invoiceId: string; number: string; requestId: string; requesterId: string; approved: boolean; deciderName: string },
+  origin: { clinicId: string; actorId: string },
+) {
+  await outbox.resolve(tx, origin.clinicId, "invoice", decision.invoiceId, ["invoice.void_requested"]);
+  await outbox.notify(tx, "invoice.void_decided", decision, origin);
 }
 
 export async function decideVoidRequest(user: AuthUser, rawId: unknown, input: unknown): Promise<void> {
   assertPermission(user, "billing.approve");
   const id = invoiceIdSchema.parse(rawId);
   const { approve } = voidDecisionSchema.parse(input);
+  const outbox = new NotificationOutbox();
   await prisma.$transaction(async (tx) => {
     await billingRepository.lock(id, tx);
     const pending = await billingRepository.pendingVoidRequest(id, tx);
@@ -292,11 +352,13 @@ export async function decideVoidRequest(user: AuthUser, rawId: unknown, input: u
       await billingRepository.voidInvoice(id, pending.reason, tx);
       await billingRepository.decideVoidRequests(id, "approved", user.id, tx);
       await audit({ ...entry, action: AUDIT_ACTIONS.INVOICE_VOIDED }, tx);
-      return;
+    } else {
+      await billingRepository.decideVoidRequests(id, "declined", user.id, tx);
+      await audit({ ...entry, action: AUDIT_ACTIONS.INVOICE_VOID_DECLINED }, tx);
     }
-    await billingRepository.decideVoidRequests(id, "declined", user.id, tx);
-    await audit({ ...entry, action: AUDIT_ACTIONS.INVOICE_VOID_DECLINED }, tx);
+    await settleVoidRequest(tx, outbox, { invoiceId: id, number: row.number, requestId: pending.id, requesterId: pending.requestedById, approved: approve, deciderName: user.name }, { clinicId: user.clinicId, actorId: user.id });
   });
+  outbox.publish();
 }
 
 export async function getBillingOverview(user: AuthUser): Promise<BillingOverview> {

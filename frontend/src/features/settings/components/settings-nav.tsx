@@ -3,32 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { badgeText } from "@/features/notifications/format";
+import { useNotificationSummary } from "@/features/notifications/notification-store";
+import type { SettingsSection } from "./settings-sections";
 
-interface Section {
-  title: string;
-  description: string;
-  /** Unbuilt sections have no href and show a "Soon" tag instead of a link. */
-  href?: string;
-  mia?: boolean;
-}
+const NOTIFICATIONS_HREF = "/settings/notifications";
 
-const SECTIONS: Section[] = [
-  { title: "Clinic profile", description: "Name, hours, services", href: "/settings/clinic" },
-  { title: "Team & roles", description: "Accounts, windows and tabs", href: "/settings/team" },
-  { title: "My profile", description: "Your name, password and devices", href: "/profile" },
-  { title: "Services & prices", description: "Price list used on invoices", href: "/settings/services" },
-  { title: "Cancellation process", description: "Who can void invoices" },
-  { title: "Integrations", description: "Chat apps, phone, payments" },
-  { title: "Notifications", description: "Reminders patients receive" },
-  { title: "Appearance", description: "Light or dark theme" },
-  { title: "crwdForce", description: "Mia’s persona, voice, handover rules", href: "/crwdforce/setup", mia: true },
-];
-
-export function SettingsNav() {
+/** The sections this person may open; the shell filters them by permission. */
+export function SettingsNav({ sections }: { sections: SettingsSection[] }) {
   const pathname = usePathname();
+  const { unread } = useNotificationSummary();
   return (
-    <nav aria-label="Settings sections" className="glass-card flex gap-1 overflow-x-auto rounded-[24px] p-3 [scrollbar-width:none] xl:flex-col">
-      {SECTIONS.map((section) => {
+    <nav aria-label="Settings sections" className="glass-card relative flex gap-1 overflow-x-auto rounded-[24px] p-3 [scrollbar-width:none] xl:flex-col">
+      {sections.map((section) => {
         const active = !!section.href && pathname.startsWith(section.href);
         const body = (
           <>
@@ -39,6 +26,12 @@ export function SettingsNav() {
               <span className="flex items-center gap-2 text-[15px] whitespace-nowrap">
                 {section.title}
                 {section.href ? null : <span className="rounded-full bg-[#EEF1F5] px-1.5 text-[10px] text-[#5E6B7E]">Soon</span>}
+                {section.href === NOTIFICATIONS_HREF && unread ? (
+                  <span className="rounded-full bg-[#F39A1E] px-1.5 text-[11px] font-medium text-[#0E2A47]">
+                    {badgeText(unread)}
+                    <span className="sr-only"> unread</span>
+                  </span>
+                ) : null}
               </span>
               <span className="hidden text-xs text-[#5E6B7E] xl:block">{section.description}</span>
             </span>

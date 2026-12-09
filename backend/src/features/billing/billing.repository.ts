@@ -2,9 +2,10 @@ import "server-only";
 import { Prisma } from "@backend/generated/prisma/client";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import { round2, type DiscountType, type InvoiceTotals } from "./billing.calc";
+import { INVOICE_FILTERS } from "./billing.schema";
 import type { InvoiceFilter, InvoiceStatus, InvoiceSummary, PaymentMethod } from "./billing.types";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 10;
 const LATEST_PAYMENTS = 8;
 /** Payments that count as money received (not flagged for refund after a cancellation). */
 const POSTED = "posted";
@@ -57,9 +58,10 @@ const detailSelect = {
   voidReason: true,
   voidedAt: true,
   createdBy: { select: { fullName: true } },
+  dentist: { select: { fullName: true } },
   appointment: { select: { dentist: { select: { fullName: true } } } },
   claims: { select: { loaNo: true }, take: 1 },
-  invoiceItems: { select: { description: true, qty: true, unitPrice: true, lineTotal: true, discount: true }, orderBy: { position: "asc" } },
+  invoiceItems: { select: { description: true, taxType: true, qty: true, unitPrice: true, lineTotal: true, discount: true }, orderBy: { position: "asc" } },
   paymentAllocations: {
     select: {
       amount: true,
@@ -76,6 +78,8 @@ const detailSelect = {
 
 function filterWhere(filter: InvoiceFilter): Prisma.InvoiceWhereInput {
   if (filter === "unpaid") return { status: { in: ["issued", "part_paid"] } };
+  if (filter === "part_paid") return { status: "part_paid" };
+  if (filter === "hmo") return { status: { not: "void" }, hmoDue: { gt: 0 } };
   if (filter === "paid") return { status: "paid" };
   if (filter === "void") return { status: "void" };
   return {};
@@ -93,6 +97,7 @@ interface InvoiceData {
   discountIdNo: string | null;
   totals: InvoiceTotals;
   createdById: string;
+  dentistId: string | null;
   items: { serviceId: string; description: string; qty: number; unitPrice: number; taxType: string; amount: number; discount: number }[];
 }
 
@@ -106,10 +111,30 @@ export const billingRepository = {
         : {}),
     };
     const [rows, total] = await prisma.$transaction([
-      prisma.invoice.findMany({ where, select: summarySelect, orderBy: { issuedAt: "desc" }, skip: (query.page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+      prisma.invoice.findMany({
+        where,
+        select: { ...summarySelect, claims: { select: { loaNo: true }, take: 1 } },
+        orderBy: [{ issuedAt: "desc" }, { number: "desc" }],
+        skip: (query.page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
       prisma.invoice.count({ where }),
     ]);
-    return { items: rows.map(toSummary), total, page: query.page, pageSize: PAGE_SIZE };
+    return { items: rows.map((row) => ({ ...toSummary(row), loaNo: row.claims[0]?.loaNo ?? null })), total, page: query.page, pageSize: PAGE_SIZE };
+  },
+
+  /** How many invoices each list filter would show. */
+  async filterCounts(clinicId: string) {
+    const counts = await prisma.$transaction(INVOICE_FILTERS.map((f) => prisma.invoice.count({ where: { clinicId, ...filterWhere(f) } })));
+    return Object.fromEntries(INVOICE_FILTERS.map((f, i) => [f, counts[i]])) as Record<InvoiceFilter, number>;
+  },
+
+  /** Lowest and highest number in the clinic's SI- series, and how many invoices carry one. */
+  async seriesRange(clinicId: string) {
+    const [row] = await prisma.$queryRaw<{ lo: bigint | number | null; hi: bigint | number | null; n: bigint | number }[]>(
+      Prisma.sql`SELECT MIN(CAST(SUBSTRING(number, 4) AS UNSIGNED)) AS lo, MAX(CAST(SUBSTRING(number, 4) AS UNSIGNED)) AS hi, COUNT(*) AS n FROM invoices WHERE clinic_id = ${clinicId} AND number LIKE 'SI-%'`,
+    );
+    return { lo: Number(row?.lo ?? 0), hi: Number(row?.hi ?? 0), count: Number(row?.n ?? 0) };
   },
 
   findDetail(clinicId: string, id: string, tx: TransactionClient = prisma) {
@@ -164,6 +189,7 @@ export const billingRepository = {
         grandTotal: totals.total,
         hmoDue: totals.hmoDue,
         createdById: data.createdById,
+        dentistId: data.dentistId,
         invoiceItems: {
           create: data.items.map((i, position) => ({ position, serviceId: i.serviceId, description: i.description, qty: i.qty, unitPrice: i.unitPrice, taxType: i.taxType, lineTotal: i.amount, discount: i.discount })),
         },
@@ -223,7 +249,7 @@ export const billingRepository = {
   },
 
   pendingVoidRequest(invoiceId: string, tx: TransactionClient = prisma) {
-    return tx.invoiceVoidRequest.findFirst({ where: { invoiceId, status: "pending" }, select: { id: true, reason: true } });
+    return tx.invoiceVoidRequest.findFirst({ where: { invoiceId, status: "pending" }, select: { id: true, reason: true, requestedById: true } });
   },
 
   findVoidRequest(clinicId: string, id: string, tx: TransactionClient) {

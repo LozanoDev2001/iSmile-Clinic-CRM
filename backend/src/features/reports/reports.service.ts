@@ -2,13 +2,12 @@ import "server-only";
 import { clinicInstant, clinicToday } from "@backend/config/clinic";
 import { round2 } from "@backend/features/billing/billing.calc";
 import { assertPermission, type AuthUser } from "@backend/lib/authorization";
-import { monthQuerySchema, overviewQuerySchema } from "./reports.schema";
+import { monthQuerySchema } from "./reports.schema";
 import { reportsRepository } from "./reports.repository";
-import type { Bar, LeadsReport, Overview, ReportPeriod, SalesReport, SalesRow } from "./reports.types";
+import type { Bar, LeadsReport, SalesReport, SalesRow } from "./reports.types";
+import { Errors } from "@backend/lib/errors/app-error";
+import { BILLING_ENABLED } from "@backend/config/features";
 
-const PERIOD_MONTHS: Record<ReportPeriod, number> = { month: 1, quarter: 3, year: 12 };
-const TREND_MONTHS: Record<ReportPeriod, number> = { month: 6, quarter: 6, year: 12 };
-const DIRECT = "Direct (walk-in, call, referral)";
 const UNKNOWN_SOURCE = "Unknown platform";
 const NO_DENTIST = "No dentist";
 
@@ -20,18 +19,9 @@ export function addMonths(month: string, n: number): string {
 
 const startOf = (month: string) => clinicInstant(`${month}-01`);
 
-/** The months a period covers, ending with the current month (or the start of the year). */
-export function periodMonths(period: ReportPeriod, today = clinicToday()): { first: string; last: string } {
-  const current = today.slice(0, 7);
-  if (period === "year") return { first: `${today.slice(0, 4)}-01`, last: `${today.slice(0, 4)}-12` };
-  return { first: addMonths(current, 1 - PERIOD_MONTHS[period]), last: current };
-}
-
 type InvoiceRow = Awaited<ReturnType<typeof reportsRepository.invoices>>[number];
 
 const active = (rows: InvoiceRow[]) => rows.filter((i) => i.status !== "void");
-/** Revenue: what was billed after discounts, before VAT. */
-const netSales = (i: InvoiceRow) => i.subtotal.toNumber() - i.discountTotal.toNumber();
 const sum = (values: number[]) => round2(values.reduce((a, b) => a + b, 0));
 const paidOn = (i: InvoiceRow) => sum(i.paymentAllocations.filter((a) => a.payment.status === "posted").map((a) => a.amount.toNumber()));
 
@@ -45,65 +35,6 @@ function payerLabel(i: InvoiceRow) {
   if (i.discountType === "sc") return "Senior citizen";
   if (i.discountType === "pwd") return "PWD";
   return i.payer?.name ?? "Self-pay";
-}
-
-async function periodFigures(clinicId: string, from: Date, to: Date) {
-  const [invoices, payments, patients, appointments] = await Promise.all([
-    reportsRepository.invoices(clinicId, from, to),
-    reportsRepository.payments(clinicId, from, to),
-    reportsRepository.newPatients(clinicId, from, to),
-    reportsRepository.appointments(clinicId, from, to),
-  ]);
-  const completed = appointments.filter((a) => a.status === "completed").length;
-  const noShows = appointments.filter((a) => a.status === "no_show").length;
-  return {
-    invoices,
-    patients,
-    appointments,
-    revenue: sum(active(invoices).map(netSales)),
-    collected: sum(payments.map((p) => p.amount.toNumber())),
-    newPatients: patients.length,
-    visits: completed,
-    noShowRate: completed + noShows ? round2((noShows / (completed + noShows)) * 100) : 0,
-  };
-}
-
-export async function getOverview(user: AuthUser, rawQuery: unknown): Promise<Overview> {
-  assertPermission(user, "reports.read");
-  const { period } = overviewQuerySchema.parse(rawQuery);
-  const { first, last } = periodMonths(period);
-  const span = PERIOD_MONTHS[period];
-  const [now, before] = await Promise.all([
-    periodFigures(user.clinicId, startOf(first), startOf(addMonths(last, 1))),
-    periodFigures(user.clinicId, startOf(addMonths(first, -span)), startOf(first)),
-  ]);
-
-  const trendFirst = addMonths(last, 1 - TREND_MONTHS[period]);
-  const trendInvoices = active(await reportsRepository.invoices(user.clinicId, startOf(trendFirst), startOf(addMonths(last, 1))));
-  const revenueByMonth = Array.from({ length: TREND_MONTHS[period] }, (_, k) => {
-    const month = addMonths(trendFirst, k);
-    return { label: month, value: sum(trendInvoices.filter((i) => i.issuedAt >= startOf(month) && i.issuedAt < startOf(addMonths(month, 1))).map(netSales)) };
-  });
-
-  return {
-    period,
-    from: first,
-    to: last,
-    kpis: [
-      { label: "Revenue", value: now.revenue, previous: before.revenue, format: "peso" },
-      { label: "Collected", value: now.collected, previous: before.collected, format: "peso" },
-      { label: "New patients", value: now.newPatients, previous: before.newPatients, format: "count" },
-      { label: "Visits completed", value: now.visits, previous: before.visits, format: "count" },
-      { label: "No-show rate", value: now.noShowRate, previous: before.noShowRate, format: "percent" },
-    ],
-    revenueByMonth,
-    newPatientsBySource: tally(now.patients, (p) => (p.leads[0] ? (p.leads[0].source?.name ?? UNKNOWN_SOURCE) : DIRECT)),
-    bookingsBySource: tally(
-      now.appointments.filter((a) => a.status !== "cancelled"),
-      (a) => a.bookingSource ?? "front_desk",
-    ),
-    revenueByDentist: tally(active(now.invoices), (i) => i.appointment?.dentist?.fullName ?? NO_DENTIST, netSales),
-  };
 }
 
 function salesRows(invoices: InvoiceRow[], key: (i: InvoiceRow) => string): SalesRow[] {
@@ -120,6 +51,7 @@ function salesRows(invoices: InvoiceRow[], key: (i: InvoiceRow) => string): Sale
 
 export async function getSalesReport(user: AuthUser, rawQuery: unknown): Promise<SalesReport> {
   assertPermission(user, "reports.read");
+  if (!BILLING_ENABLED) throw Errors.notFound("report");
   const month = monthQuerySchema.parse(rawQuery).month ?? clinicToday().slice(0, 7);
   const from = startOf(month);
   const to = startOf(addMonths(month, 1));
@@ -144,7 +76,8 @@ export async function getSalesReport(user: AuthUser, rawQuery: unknown): Promise
         id: i.id,
         number: i.number,
         issuedAt: i.issuedAt,
-        patient: `${i.patient.contact.fullName} · ${i.patient.patientNo}`,
+        patient: i.patient.contact.fullName,
+        patientNo: i.patient.patientNo,
         dentist: i.appointment?.dentist?.fullName ?? null,
         payer: payerLabel(i),
         services: i.invoiceItems.map((it) => it.description).join(", "),
@@ -160,13 +93,15 @@ export async function getSalesReport(user: AuthUser, rawQuery: unknown): Promise
 /** Lead activity types that record a phone call with the lead. */
 const CALL_ACTIVITIES = ["retry", "follow_up", "book_consult"] as const;
 /** Lead activity types that mean the clinic got through to the lead. */
-const REACHED_ACTIVITIES = ["follow_up", "book_consult", "plan_sent", "won"] as const;
+export const REACHED_ACTIVITIES = ["follow_up", "book_consult", "plan_sent", "won"] as const;
 const FUNNEL_ACTIVITIES = ["assign", ...REACHED_ACTIVITIES] as const;
 const MS_PER_DAY = 86_400_000;
 const UNASSIGNED = "Unassigned";
 
 type ClosedLead = Awaited<ReturnType<typeof reportsRepository.leadsClosed>>[number];
-const wonValueOf = (leads: ClosedLead[]) => sum(leads.filter((l) => l.status === "won").map((l) => l.wonValue?.toNumber() ?? 0));
+// Deal value comes from prices, so it reads as zero while billing is off.
+const leadValue = (l: ClosedLead) => (BILLING_ENABLED ? (l.wonValue?.toNumber() ?? 0) : 0);
+const wonValueOf = (leads: ClosedLead[]) => sum(leads.filter((l) => l.status === "won").map(leadValue));
 
 export async function getLeadsReport(user: AuthUser, rawQuery: unknown): Promise<LeadsReport> {
   assertPermission(user, "reports.read");
@@ -225,7 +160,7 @@ export async function getLeadsReport(user: AuthUser, rawQuery: unknown): Promise
         received: created.filter((l) => sourceOf(l) === source).length,
         won: won.filter((l) => sourceOf(l) === source).length,
         lost: lost.filter((l) => sourceOf(l) === source).length,
-        value: sum(won.filter((l) => sourceOf(l) === source).map((l) => l.wonValue?.toNumber() ?? 0)),
+        value: sum(won.filter((l) => sourceOf(l) === source).map(leadValue)),
       }))
       .sort((a, b) => b.received - a.received),
     byStaff: [...staff]

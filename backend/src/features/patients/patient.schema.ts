@@ -37,6 +37,14 @@ const dateOfBirth = z
   .transform((v) => v || null)
   .refine((v) => v === null || (v >= "1900-01-01" && new Date(`${v}T00:00:00Z`) <= new Date()), "Date of birth can't be in the future");
 
+export const MAX_PATIENT_TREATMENTS = 20;
+
+/** Services a patient needs, each with the dentist who will do it (null = assign later). */
+export const requestedTreatmentsSchema = z
+  .array(z.object({ serviceId: z.uuid("Choose a service"), dentistId: optionalId }))
+  .max(MAX_PATIENT_TREATMENTS, `Choose at most ${MAX_PATIENT_TREATMENTS} services`)
+  .refine((items) => new Set(items.map((i) => i.serviceId)).size === items.length, "Each service can be added once");
+
 export const patientInputSchema = z
   .object({
     fullName: z.string().trim().min(2, "Enter the patient's full name").max(120),
@@ -56,6 +64,8 @@ export const patientInputSchema = z
     emergencyRelationship: optionalText(60),
     emergencyPhone: phone,
     marketingOptIn: z.boolean().default(false),
+    /** Required dental services with their treating dentists; only read when registering. */
+    treatments: requestedTreatmentsSchema.default([]),
   })
   .refine((v) => v.emergencyName || (!v.emergencyRelationship && !v.emergencyPhone), {
     message: "Enter the emergency contact's name",

@@ -1,18 +1,20 @@
 import "server-only";
-import { effectiveAccess, grantKey, permissionsFor } from "@backend/config/access";
-import { isRole, type Permission } from "@backend/config/permissions";
+import type { Permission } from "@backend/config/permissions";
 import type { NamedRef } from "@backend/features/patients/patients.types";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
+import { toStaffAccess, type StaffAccess } from "./staff-access";
 import { staffRepository } from "./staff.repository";
+
+export type { StaffAccess } from "./staff-access";
+
+/** Active staff of a clinic (optionally only `ids`) with their current effective permissions. */
+export async function activeStaffAccess(clinicId: string, tx: TransactionClient = prisma, ids?: string[]): Promise<StaffAccess[]> {
+  const rows = await staffRepository.activeWithAccess(clinicId, tx, ids);
+  return rows.flatMap((u) => toStaffAccess(u, clinicId) ?? []);
+}
 
 /** Active staff whose access (role plus overrides) includes `permission`, e.g. who a lead or chat can be assigned to. */
 export async function staffWithPermission(clinicId: string, permission: Permission, tx: TransactionClient = prisma): Promise<NamedRef[]> {
-  const rows = await staffRepository.activeWithAccess(clinicId, tx);
-  return rows.flatMap((u) => {
-    const code = u.userRoles[0]?.role.code;
-    if (!code || !isRole(code)) return [];
-    const grants = u.userRoles[0].role.rolePermissions.map((rp) => grantKey(rp.permission.resource, rp.permission.action));
-    const overrides = u.userPermissionOverrides.map((o) => ({ grant: grantKey(o.permission.resource, o.permission.action), decision: o.decision === "deny" ? ("deny" as const) : ("allow" as const) }));
-    return permissionsFor(effectiveAccess(code, grants, overrides)).includes(permission) ? [{ id: u.id, name: u.fullName }] : [];
-  });
+  const staff = await activeStaffAccess(clinicId, tx);
+  return staff.filter((s) => s.permissions.includes(permission)).map((s) => ({ id: s.id, name: s.name }));
 }

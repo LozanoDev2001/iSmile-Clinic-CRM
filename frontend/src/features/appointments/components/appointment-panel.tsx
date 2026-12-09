@@ -8,11 +8,14 @@ import { toast } from "sonner";
 import { Avatar } from "@/components/shared/avatar";
 import { clinicDateOf, clinicToday } from "@/config/clinic";
 import { cn } from "@/lib/utils";
+import { BILLING_ENABLED } from "@backend/config/features";
+import { NOTE_MAX_LENGTH } from "@backend/features/appointments/appointment.schema";
 import { cancelAppointmentAction, changeAppointmentStatusAction } from "@backend/features/appointments/appointments.controller";
-import type { AppointmentStatus, BookingSource, CalendarAppointment } from "@backend/features/appointments/appointments.types";
+import type { AppointmentNote, AppointmentStatus, BookingSource, CalendarAppointment } from "@backend/features/appointments/appointments.types";
+import { formatDateTime } from "@/features/patients/format";
 import type { InvoiceSummary } from "@backend/features/billing/billing.types";
 import { SOURCE_LABELS, STATUS_META, formatShortDate } from "../calendar-state";
-import { timeRange } from "./appointment-card";
+import { servicesList, timeRange } from "./appointment-card";
 
 type NextStatus = Exclude<AppointmentStatus, "booked" | "cancelled">;
 
@@ -23,10 +26,12 @@ const VISIT_STEPS: { label: string; reachedAt: AppointmentStatus[] }[] = [
   { label: "Visit finished", reachedAt: ["completed"] },
 ];
 
-/** The visit's steps, then invoicing and payment. */
+/** The visit's steps, then invoicing and payment while billing is on. */
 function journey(status: AppointmentStatus, invoice: InvoiceSummary | null) {
+  const visit = VISIT_STEPS.map((s) => ({ label: s.label, done: s.reachedAt.includes(status) }));
+  if (!BILLING_ENABLED) return visit;
   return [
-    ...VISIT_STEPS.map((s) => ({ label: s.label, done: s.reachedAt.includes(status) })),
+    ...visit,
     { label: invoice ? `Invoiced · ${invoice.number}` : "Invoiced", done: !!invoice },
     { label: invoice && invoice.balance > 0 ? `Paid · ${invoice.balance.toFixed(2)} still due` : "Paid", done: !!invoice && invoice.balance === 0 },
   ];
@@ -40,17 +45,20 @@ interface AppointmentPanelProps {
   canCancel: boolean;
   invoice: InvoiceSummary | null;
   canInvoice: boolean;
+  /** Notes recorded with earlier status changes, oldest first. */
+  notes: AppointmentNote[];
 }
 
-export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdate, canCancel, invoice, canInvoice }: AppointmentPanelProps) {
+export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdate, canCancel, invoice, canInvoice, notes }: AppointmentPanelProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [note, setNote] = useState("");
   const meta = STATUS_META[a.status];
   const first = a.patient.name.split(" ")[0];
   const isToday = clinicDateOf(a.startsAt) <= clinicToday();
 
-  const run = (action: () => Promise<{ success: boolean; message?: string; error?: { message: string } }>, done: string) =>
+  const run = (action: () => Promise<{ success: boolean; message?: string; error?: { message: string } }>, done: string, onSuccess?: () => void) =>
     startTransition(async () => {
       const result = await action();
       if (!result.success) {
@@ -58,10 +66,12 @@ export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdat
         return;
       }
       toast.success(result.message ?? done);
+      onSuccess?.();
       router.refresh();
     });
 
-  const setStatus = (status: NextStatus, done: string) => run(() => changeAppointmentStatusAction(a.id, status), done);
+  const setStatus = (status: NextStatus, done: string) =>
+    run(() => changeAppointmentStatusAction(a.id, status, note.trim() || undefined), note.trim() ? `${done} Note saved.` : done, () => setNote(""));
 
   const primary: { label: string; status: NextStatus; done: string } | null = !canUpdate
     ? null
@@ -74,6 +84,7 @@ export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdat
           : null;
 
   const secondary = "h-10 flex-1 rounded-full border px-3 text-sm disabled:opacity-50";
+  const canStep = canUpdate && (primary !== null || a.status === "booked" || (a.status === "confirmed" && isToday));
 
   return (
     <aside aria-label="Appointment details" className="glass-card flex flex-col gap-4 rounded-[24px] p-5">
@@ -101,11 +112,15 @@ export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdat
           {formatShortDate(clinicDateOf(a.startsAt))} · {timeRange(a)}
         </dd>
         <dt className="text-[#5E6B7E]">Treatment</dt>
-        <dd>{a.service?.name ?? "Not set"}</dd>
+        <dd>{servicesList(a) || "Not set"}</dd>
         <dt className="text-[#5E6B7E]">Dentist</dt>
         <dd>{a.dentist?.name ?? "Not assigned"}</dd>
-        <dt className="text-[#5E6B7E]">Payer on file</dt>
-        <dd>{a.patient.payerName ?? "Self-pay"}</dd>
+        {BILLING_ENABLED ? (
+          <>
+            <dt className="text-[#5E6B7E]">Payer on file</dt>
+            <dd>{a.patient.payerName ?? "Self-pay"}</dd>
+          </>
+        ) : null}
         <dt className="text-[#5E6B7E]">Booked via</dt>
         <dd>{a.bookingSource ? (SOURCE_LABELS[a.bookingSource as BookingSource] ?? a.bookingSource) : "—"}</dd>
         {a.notes ? (
@@ -133,6 +148,37 @@ export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdat
           })}
         </ol>
       )}
+
+      {notes.length ? (
+        <section aria-label="Procedure notes" className="flex flex-col gap-2">
+          <h3 className="text-[13px] font-medium text-[#46566B]">Procedure notes</h3>
+          <ul className="flex flex-col gap-2">
+            {notes.map((n) => (
+              <li key={n.id} className="flex flex-col gap-1 rounded-2xl bg-[#F4F6FA] px-3.5 py-2.5">
+                <span className="text-sm whitespace-pre-line [overflow-wrap:anywhere]">{n.body}</span>
+                <span className="text-xs text-[#5E6B7E]">{[n.authorName, STATUS_META[n.status].label, formatDateTime(n.createdAt)].join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {canStep ? (
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">
+            Procedure note <span className="font-normal text-[#5E6B7E]">(optional)</span>
+          </span>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={NOTE_MAX_LENGTH}
+            rows={3}
+            placeholder="What was done, e.g. composite filling on tooth 36"
+            className="resize-y rounded-2xl border border-[#D5DCE5] bg-white px-3.5 py-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-[#1D5296]/20"
+          />
+          <span className="text-xs text-[#5E6B7E]">Saved with the next step below and added to the patient&apos;s procedure history.</span>
+        </label>
+      ) : null}
 
       {primary ? (
         <button type="button" disabled={pending} onClick={() => setStatus(primary.status, primary.done)} className="h-12 rounded-2xl bg-[#0E2A47] text-sm font-semibold text-white disabled:opacity-60">

@@ -4,6 +4,7 @@
  * permissions are derived from the effective levels, so the toggles in
  * Settings → Team & roles are what actually gate access.
  */
+import { BILLING_ENABLED } from "./features";
 import type { Permission, Role } from "./permissions";
 
 export const ACCESS_LEVELS = ["NONE", "VIEW", "FULL"] as const;
@@ -25,7 +26,7 @@ export const MODULES = [
   { key: "dash_frontdesk", label: "Front desk dashboard", description: "Today’s worklist, bookings and Mia’s activity", group: "Dashboards" },
   { key: "dash_dentist", label: "Dentist dashboard", description: "The dentist’s own schedule, production and reports", group: "Dashboards" },
   { key: "dash_accounts", label: "Accounts dashboard", description: "Collections, receivables and BIR deadlines", group: "Dashboards" },
-  { key: "dash_owner", label: "Owner dashboard", description: "Profit, cash position, approvals and team results", group: "Dashboards" },
+  { key: "dash_owner", label: "Owner dashboard", description: BILLING_ENABLED ? "Profit, cash position, approvals and team results" : "Leads, bookings, Mia and team results", group: "Dashboards" },
   { key: "crwdforce", label: "crwdForce (Mia)", description: "Live chats and calls, and Mia’s setup", group: "Patients and front desk" },
   { key: "leads", label: "Leads", description: "New enquiries and follow-ups", group: "Patients and front desk" },
   {
@@ -53,28 +54,34 @@ export const MODULES = [
   },
   { key: "messaging", label: "Messaging", description: "Messenger, Viber, Instagram and WhatsApp inboxes", group: "Patients and front desk" },
   { key: "calendar", label: "Calendar", description: "Clinic calendar and bookings", group: "Patients and front desk" },
+  { key: "dentists", label: "Dentists", description: "Each dentist's schedule, patients and workload", group: "Patients and front desk" },
   {
     key: "billing",
     label: "Billing and accounting",
-    description: "Invoices, payments, HMO claims, BIR and audit",
+    description: "Invoices, payment plans and collections",
     group: "Money",
     tabs: [
       { key: "overview", label: "Overview" },
       { key: "sales_invoices", label: "Sales invoices" },
-      { key: "claims", label: "HMO & PhilHealth" },
       { key: "payment_plans", label: "Payment plans" },
       { key: "collections", label: "Collections & bank" },
       { key: "tax", label: "BIR & tax" },
       { key: "reports", label: "Reports" },
-      { key: "audit", label: "Audit trail" },
     ],
   },
-  { key: "reports", label: "Reports", description: "Clinic performance reports", group: "Money" },
+  { key: "reports", label: "Reports", description: "Clinic performance reports", group: BILLING_ENABLED ? "Money" : "Administration" },
   { key: "settings", label: "Settings", description: "Clinic profile, team, integrations and notifications", group: "Administration" },
 ] as const satisfies readonly ModuleDef[];
 
 export type ModuleKey = (typeof MODULES)[number]["key"];
 export const MODULE_KEYS = MODULES.map((m) => m.key) as ModuleKey[];
+
+const BILLING_MODULES: readonly ModuleKey[] = ["dash_accounts", "billing"];
+const BILLING_PERMISSIONS: readonly Permission[] = ["billing.read", "billing.create", "billing.update", "billing.approve", "dashboards.accounts"];
+
+// Windows shown in access screens; billing windows keep their stored grants but are hidden while billing is off.
+export const VISIBLE_MODULES = MODULES.filter((m) => BILLING_ENABLED || !BILLING_MODULES.includes(m.key));
+export const VISIBLE_MODULE_GROUPS = MODULE_GROUPS.filter((g) => VISIBLE_MODULES.some((m) => m.group === g));
 
 export interface ModuleAccess {
   level: AccessLevel;
@@ -118,6 +125,7 @@ const ROLE_TEMPLATES: Record<Role, Partial<Record<ModuleKey, TemplateEntry>>> = 
     contacts: "VIEW",
     patients: { level: "VIEW", tabs: ["overview"] },
     calendar: "VIEW",
+    dentists: "VIEW",
     billing: "FULL",
     reports: "FULL",
   },
@@ -125,6 +133,7 @@ const ROLE_TEMPLATES: Record<Role, Partial<Record<ModuleKey, TemplateEntry>>> = 
     dash_dentist: "VIEW",
     patients: "VIEW",
     calendar: "VIEW",
+    dentists: "VIEW",
   },
 };
 
@@ -210,7 +219,7 @@ export function overridesFor(roleGrants: Iterable<GrantKey>, access: AccessMap):
 
 /** Effective permissions for a role template (no overrides). */
 export function getPermissions(role: Role): Permission[] {
-  return permissionsFor(roleTemplate(role));
+  return permissionsFor(roleTemplate(role), role);
 }
 
 interface Grant {
@@ -238,12 +247,18 @@ const MODULE_GRANTS: Record<ModuleKey, Grant> = {
   },
   messaging: { view: ["messaging.read"], full: ["messaging.send"] },
   calendar: { view: ["appointments.read"], full: ["appointments.create", "appointments.update", "appointments.cancel"] },
+  dentists: { view: ["dentists.read"] },
   billing: { view: ["billing.read"], full: ["billing.create", "billing.update"] },
   reports: { view: ["reports.read"] },
   settings: { view: ["settings.read", "users.read", "audit.read"], full: ["settings.update", "users.create", "users.update"] },
 };
 
-export function permissionsFor(access: AccessMap): Permission[] {
+/** Permissions a role never gets, whatever its window levels: the front desk books appointments and registers patients, not dentists. */
+const ROLE_WITHHELD: Partial<Record<Role, readonly Permission[]>> = {
+  DENTIST: ["appointments.create", "patients.create"],
+};
+
+export function permissionsFor(access: AccessMap, role: Role): Permission[] {
   const granted = new Set<Permission>();
   for (const key of MODULE_KEYS) {
     const { level, tabs } = access[key];
@@ -256,11 +271,17 @@ export function permissionsFor(access: AccessMap): Permission[] {
     add(grant);
     for (const tab of tabs) if (grant.tabs?.[tab]) add(grant.tabs[tab]);
   }
-  return [...granted];
+  const withheld = ROLE_WITHHELD[role] ?? [];
+  return [...granted].filter((p) => (BILLING_ENABLED || !BILLING_PERMISSIONS.includes(p)) && !withheld.includes(p));
 }
 
 const LEVEL_RANK: Record<AccessLevel, number> = { NONE: 0, VIEW: 1, FULL: 2 };
 
 export function exceedsLevel(requested: AccessLevel, ceiling: AccessLevel): boolean {
   return LEVEL_RANK[requested] > LEVEL_RANK[ceiling];
+}
+
+/** Same level and the same set of tabs for every module. */
+export function sameAccess(a: AccessMap, b: AccessMap): boolean {
+  return MODULE_KEYS.every((k) => a[k].level === b[k].level && a[k].tabs.length === b[k].tabs.length && a[k].tabs.every((t) => b[k].tabs.includes(t)));
 }

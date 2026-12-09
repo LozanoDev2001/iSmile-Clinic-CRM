@@ -1,6 +1,6 @@
 import "server-only";
 import { clinicDateOf, clinicInstant, clinicToday } from "@backend/config/clinic";
-import { round2 } from "@backend/features/billing/billing.calc";
+import { lineRevenue, round2 } from "@backend/features/billing/billing.calc";
 import { assertBillingTab } from "@backend/features/billing/billing.access";
 import { billingRepository } from "@backend/features/billing/billing.repository";
 import { addMonths } from "@backend/features/reports/reports.service";
@@ -46,8 +46,11 @@ export function bucketByAge<T>(items: T[], days: (item: T) => number, amount: (i
   return buckets;
 }
 
+/** Net revenue as reported everywhere: billed amount less VAT. */
+export const netRevenue = (billed: number, vat: number) => round2(billed - vat);
+
 export function profitAndLoss(billed: number, vat: number, expenses: { category: string; amount: number }[]) {
-  const revenue = round2(billed - vat);
+  const revenue = netRevenue(billed, vat);
   const expenseTotal = sum(expenses.map((e) => e.amount));
   return { revenue, expenseTotal, netIncome: round2(revenue - expenseTotal) };
 }
@@ -107,11 +110,11 @@ async function aging(clinicId: string): Promise<AgingReport> {
   };
 }
 
-async function revenue(clinicId: string, month: string): Promise<RevenueReport> {
+export async function revenue(clinicId: string, month: string): Promise<RevenueReport> {
   const { from, to } = monthInstants(month);
   const invoices = await billingReportsRepository.revenueInvoices(clinicId, from, to);
-  // Revenue per line is the price-list amount less the SC/PWD discount, before VAT.
-  const net = (i: (typeof invoices)[number]["invoiceItems"][number]) => i.lineTotal.toNumber() - i.discount.toNumber();
+  // Revenue per line is the price-list amount less the SC/PWD discount, without VAT.
+  const net = (i: (typeof invoices)[number]["invoiceItems"][number]) => lineRevenue(i.lineTotal.toNumber(), i.discount.toNumber(), i.taxType);
   const byDentist = tally(invoices.map((inv) => ({ label: inv.appointment?.dentist?.fullName ?? NO_DENTIST, count: 1, amount: sum(inv.invoiceItems.map(net)) })));
   const byService = tally(invoices.flatMap((inv) => inv.invoiceItems.map((i) => ({ label: i.description, count: i.qty.toNumber(), amount: net(i) }))));
   return { kind: "revenue", month, total: sum(byDentist.map((d) => d.amount)), invoiceCount: invoices.length, byDentist, byService };

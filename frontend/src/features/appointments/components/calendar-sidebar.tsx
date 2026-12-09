@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { AppointmentStatus, CalendarAppointment } from "@backend/features/appointments/appointments.types";
 import type { NamedRef } from "@backend/features/patients/patients.types";
 import { FILTER_STATUSES, STATUS_META, calendarHref, formatMonth, shiftDate, type CalendarState, viewRange } from "../calendar-state";
-import { timeRange } from "./appointment-card";
+import { servicesSummary, timeRange } from "./appointment-card";
 
 const toggle = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
@@ -61,7 +61,7 @@ function UpNext({ state, next }: { state: CalendarState; next: CalendarAppointme
     <Link href={calendarHref(state, { appt: next.id, form: undefined })} className="flex flex-col gap-1 rounded-[24px] bg-[#1D5296] p-4 text-white hover:brightness-110">
       <span className="text-[11px] tracking-[0.08em] text-[#CFE0F5] uppercase">Up next</span>
       <span className="text-lg">{next.patient.name}</span>
-      <span className="text-sm text-[#CFE0F5]">{next.service?.name ?? "Appointment"}</span>
+      <span className="text-sm text-[#CFE0F5]">{servicesSummary(next)}</span>
       <span className="text-sm">{timeRange(next)}</span>
       <span className="text-xs text-[#CFE0F5]">{next.dentist?.name ?? "No dentist"}</span>
     </Link>

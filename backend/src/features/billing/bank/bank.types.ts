@@ -10,15 +10,8 @@ export interface MethodTotal {
   method: PaymentMethod;
   amount: number;
   count: number;
-  /** Share of the month's total, 0–100. */
-  share: number;
-}
-
-export interface BankAccountRow {
-  id: string;
-  label: string;
-  lastFour: string | null;
-  deposits: number;
+  /** Processor fees: matched payments minus what reached the bank. */
+  fees: number;
 }
 
 /** A posted non-cash payment, as offered for matching or shown on a matched deposit. */
@@ -47,11 +40,12 @@ export interface DepositRow {
 
 export interface CollectionsBoard {
   monthStart: string;
-  total: number;
+  /** Clinic-local date, YYYY-MM-DD. */
+  today: string;
+  /** Posted payments received today, per method. */
+  todayByMethod: { method: PaymentMethod; amount: number }[];
   byMethod: MethodTotal[];
-  accounts: BankAccountRow[];
   deposits: DepositRow[];
-  unmatchedDeposits: { count: number; amount: number };
   /** Non-cash payments not yet seen in the bank, newest first. */
   unseenPayments: MatchablePayment[];
   canEdit: boolean;

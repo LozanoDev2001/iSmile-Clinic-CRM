@@ -31,11 +31,11 @@ export const bankRepository = {
     return prisma.payment.groupBy({ by: ["method"], where: { clinicId, status: POSTED, receivedAt: { gte: from, lt: to } }, _sum: { amount: true }, _count: true });
   },
 
-  accounts(clinicId: string) {
-    return prisma.bankAccount.findMany({
-      where: { clinicId },
-      select: { id: true, label: true, lastFour: true, _count: { select: { bankTransactions: true } } },
-      orderBy: { label: "asc" },
+  /** Deposits matched to payments received in [from, to), for working out processor fees. */
+  matchedInRange(clinicId: string, from: Date, to: Date) {
+    return prisma.bankTransaction.findMany({
+      where: { bankAccount: { clinicId }, matchedPayment: { status: POSTED, receivedAt: { gte: from, lt: to } } },
+      select: { amount: true, matchedPayment: { select: { amount: true, method: true } } },
     });
   },
 
@@ -67,11 +67,6 @@ export const bankRepository = {
         matchedPayment: { select: matchablePaymentSelect },
       },
     });
-  },
-
-  async unmatchedDepositTotals(clinicId: string) {
-    const result = await prisma.bankTransaction.aggregate({ where: { bankAccount: { clinicId }, matchedPaymentId: null }, _sum: { amount: true }, _count: true });
-    return { count: result._count, amount: result._sum.amount?.toNumber() ?? 0 };
   },
 
   unseenPayments(clinicId: string) {

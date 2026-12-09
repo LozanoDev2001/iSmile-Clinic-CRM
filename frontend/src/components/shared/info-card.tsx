@@ -13,12 +13,18 @@ export function InfoCard({ title, children, aside }: { title: string; children: 
   );
 }
 
-export function StatTile({ label, value, note, highlight }: { label: string; value: string; note: string; highlight?: boolean }) {
+const TILE_TONES = {
+  blue: { tile: "card-blue text-white", muted: "text-[#CFE0F5]" },
+  amber: { tile: "fill-orange text-[#0E2A47]", muted: "text-[#5A3500]" },
+};
+
+export function StatTile({ label, value, note, tone }: { label: string; value: string; note: string; tone?: keyof typeof TILE_TONES }) {
+  const t = tone ? TILE_TONES[tone] : { tile: "glass-card text-[#0E2A47]", muted: "text-[#5E6B7E]" };
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1 rounded-[22px] px-4 py-3.5", highlight ? "bg-[#1D5296] text-white" : "glass-card text-[#0E2A47]")}>
-      <span className={cn("text-xs", highlight ? "text-[#CFE0F5]" : "text-[#5E6B7E]")}>{label}</span>
+    <div className={cn("flex min-w-0 flex-col gap-1 rounded-[22px] px-4 py-3.5", t.tile)}>
+      <span className={cn("text-xs", t.muted)}>{label}</span>
       <span className="text-xl">{value}</span>
-      <span className={cn("truncate text-xs", highlight ? "text-[#CFE0F5]" : "text-[#5E6B7E]")}>{note}</span>
+      <span className={cn("truncate text-xs", t.muted)}>{note}</span>
     </div>
   );
 }

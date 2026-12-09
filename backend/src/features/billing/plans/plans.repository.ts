@@ -10,8 +10,8 @@ export const planSelect = {
   createdAt: true,
   invoiceId: true,
   patient: { select: { id: true, patientNo: true, contact: { select: { fullName: true } } } },
-  invoice: { select: { id: true, number: true } },
-  paymentInstallments: { select: { id: true, dueOn: true, amount: true, status: true, paidAt: true }, orderBy: { dueOn: "asc" } },
+  invoice: { select: { id: true, number: true, invoiceItems: { select: { description: true }, orderBy: { position: "asc" }, take: 1 } } },
+  paymentInstallments: { select: { id: true, dueOn: true, amount: true, status: true, paidAt: true, payment: { select: { method: true } } }, orderBy: { dueOn: "asc" } },
 } satisfies Prisma.PaymentPlanSelect;
 
 export type PlanRow = Prisma.PaymentPlanGetPayload<{ select: typeof planSelect }>;

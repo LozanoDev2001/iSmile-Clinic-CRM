@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Plus } from "lucide-react";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { SearchBox } from "@/components/shared/search-box";
 import { AddLeadDialog } from "@/features/leads/components/add-lead-dialog";
@@ -52,25 +51,24 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[28px] leading-tight font-normal tracking-[-0.01em] sm:text-[34px]">Leads</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-[1_1_320px] flex-col gap-0.5">
+          <h1 className="text-[28px] font-light tracking-[-0.01em] sm:text-[34px]">Leads</h1>
           <p className="text-[13px] text-[#5E6B7E]">Every enquiry from Facebook, Instagram, Google, TikTok, the website, chat apps, calls and walk-ins · as of {asOfLabel(clinicToday())}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="w-[280px] max-w-full">
-            <SearchBox id="lead-search" label="Search leads" placeholder="Search name, mobile or treatment" />
+            <SearchBox id="lead-search" label="Search leads" placeholder="Search name, phone or treatment" icon={false} />
           </div>
           {can(user, "leads.create") ? (
-            <Link href={leadsHref(state, { add: true, lead: undefined })} scroll={false} className="fill-orange inline-flex h-11 items-center gap-2 rounded-full px-5 text-[15px] font-medium text-[#0E2A47] hover:brightness-105">
-              <Plus className="size-4" aria-hidden />
-              Add lead
+            <Link href={leadsHref(state, { add: true, lead: undefined })} scroll={false} className="fill-orange inline-flex h-11 items-center rounded-full px-[18px] text-[13px] font-semibold text-[#0E2A47] hover:brightness-105">
+              + Add lead
             </Link>
           ) : null}
         </div>
       </div>
 
-      <nav aria-label="Lead views" className="glass-pill flex max-w-full flex-wrap gap-1 self-start rounded-full p-[5px]">
+      <nav aria-label="Lead views" className="flex max-w-full flex-wrap gap-1 self-start rounded-full bg-white p-[5px]">
         {LEAD_TABS.filter((t) => t !== "report" || canReport).map((t) => {
           const on = state.tab === t;
           const count = TABS[t].count;
@@ -104,8 +102,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           key={`${lead.id}-${lead.status}-${lead.stage}`}
           lead={lead}
           options={options}
-          userId={user.id}
           canUpdate={can(user, "leads.update")}
+          canOpenPatients={can(user, "patients.read")}
           canBook={can(user, "appointments.create") && can(user, "patients.create")}
           closeHref={closeHref}
         />

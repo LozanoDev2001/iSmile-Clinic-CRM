@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -36,7 +37,9 @@ import {
   messagedRecently,
   priorityOf,
 } from "../format";
+import { ChatScroller } from "./chat-scroller";
 import { MarkDoneButton } from "./mark-done-button";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 interface WorkspaceProps {
   conversation: ConversationDetail;
@@ -418,113 +421,126 @@ function ChatCard({
   connected,
   savedReplies,
   canSend,
-}: WorkspaceProps) {
+  intro,
+}: WorkspaceProps & { intro: ReactNode }) {
   const icon =
     "grid size-10 place-items-center rounded-full text-[#46566B] hover:bg-[#F4F6F9]";
   const recent = messagedRecently(c.lastMessageAt);
+  const latest = c.messages.at(-1);
   return (
     <section
       aria-label={`Chat on ${channelOf(c)}`}
-      className="flex flex-col overflow-hidden rounded-[26px] bg-white"
+      className="flex min-h-0 flex-col inbox:flex-1"
     >
-      <div className="flex items-center gap-1 px-3.5 pt-3">
-        {c.contactPhone ? (
-          <Link
-            href={`tel:${c.contactPhone}`}
-            aria-label="Call"
-            className={icon}
-          >
-            <Phone className="size-[18px]" aria-hidden />
-          </Link>
-        ) : null}
-        {c.contactEmail ? (
-          <Link
-            href={`mailto:${c.contactEmail}`}
-            aria-label="Email"
-            className={icon}
-          >
-            <Mail className="size-[18px]" aria-hidden />
-          </Link>
-        ) : null}
-        <span
-          aria-current="true"
-          className="grid h-10 w-[46px] place-items-center rounded-t-2xl bg-[#F4F6F9] text-[#0E2A47]"
-        >
-          <MessageSquare className="size-[18px]" aria-label="Chat" />
-        </span>
-        <Link href="#next-step" aria-label="Next step" className={icon}>
-          <CircleCheck className="size-[18px]" aria-hidden />
-        </Link>
-        {c.patient ? (
-          <Link
-            href={`/calendar?form=new&patient=${c.patient.id}`}
-            aria-label="Book"
-            className={icon}
-          >
-            <CalendarDays className="size-[18px]" aria-hidden />
-          </Link>
-        ) : null}
-        <span className="flex-1" />
-        <Link
-          href={`/messaging?c=${c.id}`}
-          aria-label="Open in Messaging"
-          className={icon}
-        >
-          <ArrowUpRight className="size-4" aria-hidden />
-        </Link>
-      </div>
-      <div className="mx-3.5 flex flex-col gap-3 rounded-[0_22px_22px_22px] bg-[#F4F6F9] px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-9 place-items-center rounded-full bg-[#DCEAFB] text-[13px] font-medium">
-            {initials(c.contact.name)}
-          </span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-sm font-medium">{c.contact.name}</span>
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-[#46566B]">
-              <span
-                className={cn(
-                  "size-[7px] rounded-full",
-                  recent ? "bg-[#2E9E63]" : "bg-[#9AA6B5]",
-                )}
-              />
-              {recent ? "Active recently" : "Away"} · {channelOf(c)}
+      <ChatScroller
+        key={c.id}
+        latestId={latest?.id ?? null}
+        latestOutbound={latest?.direction === "out"}
+        className="max-h-[75dvh] gap-3.5 inbox:max-h-none inbox:flex-1"
+      >
+        {intro}
+        <div className="flex shrink-0 flex-col rounded-t-[26px] bg-white pb-3.5">
+          <div className="flex items-center gap-1 px-3.5 pt-3">
+            {c.contactPhone ? (
+              <Link
+                href={`tel:${c.contactPhone}`}
+                aria-label="Call"
+                className={icon}
+              >
+                <Phone className="size-[18px]" aria-hidden />
+              </Link>
+            ) : null}
+            {c.contactEmail ? (
+              <Link
+                href={`mailto:${c.contactEmail}`}
+                aria-label="Email"
+                className={icon}
+              >
+                <Mail className="size-[18px]" aria-hidden />
+              </Link>
+            ) : null}
+            <span
+              aria-current="true"
+              className="grid h-10 w-[46px] place-items-center rounded-t-2xl bg-[#F4F6F9] text-[#0E2A47]"
+            >
+              <MessageSquare className="size-[18px]" aria-label="Chat" />
             </span>
-          </span>
+            <Link href="#next-step" aria-label="Next step" className={icon}>
+              <CircleCheck className="size-[18px]" aria-hidden />
+            </Link>
+            {c.patient ? (
+              <Link
+                href={`/calendar?form=new&patient=${c.patient.id}`}
+                aria-label="Book"
+                className={icon}
+              >
+                <CalendarDays className="size-[18px]" aria-hidden />
+              </Link>
+            ) : null}
+            <span className="flex-1" />
+            <Link
+              href={`/messaging?c=${c.id}`}
+              aria-label="Open in Messaging"
+              className={icon}
+            >
+              <ArrowUpRight className="size-4" aria-hidden />
+            </Link>
+          </div>
+          <div className="mx-3.5 flex flex-col gap-3 rounded-[0_22px_22px_22px] bg-[#F4F6F9] px-4 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-9 place-items-center rounded-full bg-[#DCEAFB] text-[13px] font-medium">
+                {initials(c.contact.name)}
+              </span>
+              <span className="flex flex-col leading-tight">
+                <span className="text-sm font-medium">{c.contact.name}</span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-[#46566B]">
+                  <span
+                    className={cn(
+                      "size-[7px] rounded-full",
+                      recent ? "bg-[#2E9E63]" : "bg-[#9AA6B5]",
+                    )}
+                  />
+                  {recent ? "Active recently" : "Away"} · {channelOf(c)}
+                </span>
+              </span>
+            </div>
+            <ol
+              aria-label="Messages"
+              className="flex flex-col gap-2.5 px-0.5 py-1"
+            >
+              {c.messages.map((m) =>
+                m.direction === "in" ? (
+                  <li
+                    key={m.id}
+                    className="flex max-w-[74%] flex-col gap-1 self-start"
+                  >
+                    <span className="rounded-[22px_22px_22px_6px] bg-[#0E2A47] px-[15px] py-[11px] text-sm leading-normal whitespace-pre-line text-white">
+                      {m.body}
+                    </span>
+                    <span className="text-[11px] text-[#5E6B7E]">
+                      {c.contact.name.split(" ")[0]} ·{" "}
+                      {formatLeadTime(m.sentAt)}
+                    </span>
+                  </li>
+                ) : (
+                  <li
+                    key={m.id}
+                    className="flex max-w-[74%] flex-col items-end gap-1 self-end"
+                  >
+                    <span className="rounded-[22px_22px_6px_22px] bg-white px-[15px] py-[11px] text-sm leading-normal whitespace-pre-line">
+                      {m.body}
+                    </span>
+                    <span className="text-[11px] text-[#5E6B7E]">
+                      {m.senderName ?? "Clinic"} · {formatLeadTime(m.sentAt)}
+                    </span>
+                  </li>
+                ),
+              )}
+            </ol>
+          </div>
         </div>
-        <ol
-          aria-label="Messages"
-          className="flex max-h-[380px] flex-col gap-2.5 overflow-y-auto px-0.5 py-1"
-        >
-          {c.messages.map((m) =>
-            m.direction === "in" ? (
-              <li
-                key={m.id}
-                className="flex max-w-[74%] flex-col gap-1 self-start"
-              >
-                <span className="rounded-[22px_22px_22px_6px] bg-[#0E2A47] px-[15px] py-[11px] text-sm leading-normal whitespace-pre-line text-white">
-                  {m.body}
-                </span>
-                <span className="text-[11px] text-[#5E6B7E]">
-                  {c.contact.name.split(" ")[0]} · {formatLeadTime(m.sentAt)}
-                </span>
-              </li>
-            ) : (
-              <li
-                key={m.id}
-                className="flex max-w-[74%] flex-col items-end gap-1 self-end"
-              >
-                <span className="rounded-[22px_22px_6px_22px] bg-white px-[15px] py-[11px] text-sm leading-normal whitespace-pre-line">
-                  {m.body}
-                </span>
-                <span className="text-[11px] text-[#5E6B7E]">
-                  {m.senderName ?? "Clinic"} · {formatLeadTime(m.sentAt)}
-                </span>
-              </li>
-            ),
-          )}
-        </ol>
-      </div>
-      <div className="flex flex-col gap-2 px-3.5 pt-3 pb-3.5">
+      </ChatScroller>
+      <div className="flex shrink-0 flex-col gap-2 rounded-b-[26px] inbox:max-h-[45dvh] inbox:overflow-y-auto border-t border-[#EEF1F5] bg-white px-3.5 pt-3 pb-3.5">
         <p
           className={cn(
             "flex items-center gap-2 text-xs",
@@ -641,7 +657,9 @@ function DetailsTab({ conversation: c }: WorkspaceProps) {
       ? ([
           [
             "Interested in",
-            `${c.openLead.interest.name} · ${peso(c.openLead.interest.price)}`,
+            BILLING_ENABLED
+              ? `${c.openLead.interest.name} · ${peso(c.openLead.interest.price)}`
+              : c.openLead.interest.name,
           ],
         ] as [string, string][])
       : []),
@@ -775,12 +793,17 @@ function InterestCard({ conversation: c, draft }: WorkspaceProps) {
           </li>
         ))}
       </ol>
-      {interest ? (
+      {interest && BILLING_ENABLED ? (
         <div className="flex flex-col gap-0.5">
           <span className="text-[13px] text-[#24466B]">Potential value</span>
           <span className="text-[32px] font-light tabular-nums">
             {peso(interest.price)}
           </span>
+        </div>
+      ) : interest ? (
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[13px] text-[#24466B]">Interested in</span>
+          <span className="text-[22px] font-light">{interest.name}</span>
         </div>
       ) : null}
       <ul className="flex flex-col gap-2">
@@ -891,43 +914,54 @@ export function ConversationWorkspace(props: WorkspaceProps) {
   const iconButton =
     "grid size-9 place-items-center rounded-full bg-white text-[#46566B] hover:text-[#0E2A47]";
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Header {...props} />
-      <Tabs {...props} />
-      <div className="-mt-4 flex flex-wrap items-start gap-4 rounded-[30px] bg-[#F4F6F9] p-[18px]">
-        <div className="flex min-w-0 flex-[999_1_420px] flex-col gap-3.5">
+    <div className="flex min-w-0 flex-col gap-4 inbox:min-h-0 inbox:flex-1">
+      <div className="flex shrink-0 flex-col gap-4">
+        <Header {...props} />
+        <Tabs {...props} />
+      </div>
+      <div className="-mt-4 flex flex-wrap items-start gap-4 rounded-[30px] bg-[#F4F6F9] p-[18px] inbox:min-h-0 inbox:flex-1 inbox:flex-nowrap inbox:items-stretch">
+        <div
+          className={cn(
+            "flex min-w-0 flex-[999_1_420px] flex-col gap-3.5 inbox:min-h-0",
+            tab !== "conversation" && "inbox:overflow-y-auto",
+          )}
+        >
           {tab === "conversation" ? (
-            <>
-              <div className="flex justify-center gap-1.5">
-                <Link
-                  href={consoleHref(filter, c.id, "history")}
-                  aria-label="Full history"
-                  className={iconButton}
-                >
-                  <Filter className="size-4" aria-hidden />
-                </Link>
-                <Link
-                  href={
-                    c.patient
-                      ? `/calendar?form=new&patient=${c.patient.id}`
-                      : "/calendar"
-                  }
-                  aria-label="Calendar"
-                  className={iconButton}
-                >
-                  <CalendarDays className="size-4" aria-hidden />
-                </Link>
-                <Link
-                  href={`/messaging?q=${encodeURIComponent(c.contact.name)}`}
-                  aria-label="Search messages"
-                  className={iconButton}
-                >
-                  <Search className="size-4" aria-hidden />
-                </Link>
-              </div>
-              <Timeline entries={timelineOf(c, props.draft)} />
-              <ChatCard {...props} />
-            </>
+            <ChatCard
+              {...props}
+              intro={
+                <>
+                  <div className="flex shrink-0 justify-center gap-1.5">
+                    <Link
+                      href={consoleHref(filter, c.id, "history")}
+                      aria-label="Full history"
+                      className={iconButton}
+                    >
+                      <Filter className="size-4" aria-hidden />
+                    </Link>
+                    <Link
+                      href={
+                        c.patient
+                          ? `/calendar?form=new&patient=${c.patient.id}`
+                          : "/calendar"
+                      }
+                      aria-label="Calendar"
+                      className={iconButton}
+                    >
+                      <CalendarDays className="size-4" aria-hidden />
+                    </Link>
+                    <Link
+                      href={`/messaging?q=${encodeURIComponent(c.contact.name)}`}
+                      aria-label="Search messages"
+                      className={iconButton}
+                    >
+                      <Search className="size-4" aria-hidden />
+                    </Link>
+                  </div>
+                  <Timeline entries={timelineOf(c, props.draft)} />
+                </>
+              }
+            />
           ) : tab === "summary" ? (
             <SummaryTab {...props} />
           ) : tab === "details" ? (
@@ -936,7 +970,7 @@ export function ConversationWorkspace(props: WorkspaceProps) {
             <HistoryTab {...props} />
           )}
         </div>
-        <div className="flex max-w-full min-w-0 flex-[1_1_260px] flex-col gap-3.5">
+        <div className="flex max-w-full min-w-0 flex-[1_1_260px] flex-col gap-3.5 inbox:min-h-0 inbox:overflow-y-auto">
           <InterestCard {...props} />
           <NextStepCard {...props} />
         </div>

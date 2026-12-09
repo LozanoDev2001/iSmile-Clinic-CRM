@@ -24,6 +24,8 @@ export default defineConfig({
     environment: "node",
     include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"],
     setupFiles: ["tests/setup.ts"],
+    // Suites test billing as it works with the flag on; billing-hidden.test.ts switches it off.
+    env: { FEATURE_BILLING: "true" },
     globalSetup: ["tests/integration/global-setup.ts"],
     // next-auth's ESM imports `next/server` without an extension; let Vite resolve it.
     server: { deps: { inline: ["next-auth", "@auth/core"] } },

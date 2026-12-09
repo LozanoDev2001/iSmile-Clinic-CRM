@@ -13,12 +13,8 @@ export interface BillingTabProps {
 export const BILLING_TABS: { param: string; access: BillingTab; label: string }[] = [
   { param: "overview", access: "overview", label: "Overview" },
   { param: "invoices", access: "sales_invoices", label: "Sales invoices" },
-  { param: "claims", access: "claims", label: "HMO & PhilHealth" },
   { param: "plans", access: "payment_plans", label: "Payment plans" },
   { param: "collections", access: "collections", label: "Collections & bank" },
-  { param: "tax", access: "tax", label: "BIR & tax" },
-  { param: "reports", access: "reports", label: "Reports" },
-  { param: "audit", access: "audit", label: "Audit trail" },
 ];
 
 /** A billing URL for a tab with extra query params; empty values are dropped. */

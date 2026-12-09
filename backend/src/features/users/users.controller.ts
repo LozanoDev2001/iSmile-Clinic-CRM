@@ -9,11 +9,29 @@
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
 import { requireAuth } from "@backend/lib/authorization";
-import { revokeMemberSessions, sendMemberPasswordReset, unlockMember, updateMember } from "./team.service";
+import { getAccessLogPage, revokeMemberSessions, searchTeam, sendMemberPasswordReset, unlockMember, updateMember } from "./team.service";
 import { inviteUser, setUserActive } from "./users.service";
-import type { InviteUserInput, InviteUserResult, MemberIdInput, SetUserActiveInput, UpdateMemberInput } from "./users.types";
+import type {
+  AccessLogPage,
+  AccessLogQuery,
+  InviteUserInput,
+  InviteUserResult,
+  MemberIdInput,
+  SetUserActiveInput,
+  TeamPage,
+  TeamSearchInput,
+  UpdateMemberInput,
+} from "./users.types";
 
 const TEAM_PATH = "/settings/team";
+
+export async function searchTeamAction(input: TeamSearchInput): Promise<ActionResult<TeamPage>> {
+  return runAction(async () => searchTeam(await requireAuth(), input));
+}
+
+export async function getAccessLogPageAction(input: AccessLogQuery): Promise<ActionResult<AccessLogPage>> {
+  return runAction(async () => getAccessLogPage(await requireAuth(), input));
+}
 
 export async function inviteUserAction(input: InviteUserInput): Promise<ActionResult<InviteUserResult & { userId: string }>> {
   return runAction(async () => {

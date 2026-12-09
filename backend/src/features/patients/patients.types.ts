@@ -1,3 +1,7 @@
+import type { TreatmentCategoryTab } from "@backend/features/catalog/catalog.types";
+import type { EligibleDentist } from "@backend/features/care-team/care-team.types";
+import type { ReportedHealth } from "@backend/features/assessments/assessment.types";
+import type { DentalChartData } from "@backend/features/dental-chart/dental-chart.types";
 import type { z } from "zod";
 import type { listPatientsQuerySchema, patientClinicalSchema, patientInputSchema } from "./patient.schema";
 
@@ -7,6 +11,8 @@ export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>;
 export type PatientFilter = ListPatientsQuery["filter"];
 export type PatientInput = z.input<typeof patientInputSchema>;
 export type PatientData = z.output<typeof patientInputSchema>;
+/** The patient's own details; requested treatments are stored by the care team. */
+export type PatientFields = Omit<PatientData, "treatments">;
 export type PatientClinicalInput = z.input<typeof patientClinicalSchema>;
 export type PatientClinicalData = z.output<typeof patientClinicalSchema>;
 
@@ -57,12 +63,17 @@ export interface EmergencyContact {
   name: string;
   relationship: string | null;
   phone: string | null;
+  landline: string | null;
+  /** Explicitly has no landline. */
+  landlineNa: boolean;
 }
 
 export interface PatientClinical {
   allergies: string | null;
   medicalConditions: string | null;
   medications: string | null;
+  /** Answers from the initial assessment, when one was saved. */
+  reported: ReportedHealth | null;
 }
 
 export interface PatientVisit {
@@ -70,6 +81,8 @@ export interface PatientVisit {
   occurredAt: Date;
   dentistName: string | null;
   procedures: string[];
+  /** Notes recorded on the visit's appointment, such as the procedure done, oldest first. */
+  notes: string[];
 }
 
 export interface UpcomingAppointment {
@@ -79,8 +92,6 @@ export interface UpcomingAppointment {
   dentistName: string | null;
   status: string;
 }
-
-export type ToothCondition = "treated" | "crown" | "planned" | "extracted";
 
 /** Everything the patient file shows. Sections the user may not see are null. */
 export interface PatientFile extends PatientSummary {
@@ -95,14 +106,19 @@ export interface PatientFile extends PatientSummary {
   scPwdId: string | null;
   emergencyContact: EmergencyContact | null;
   upcoming: UpcomingAppointment[];
+  /** Treatments chosen on the lead this patient came from; null when they did not come through Leads. */
+  interestedIn: { treatments: NamedRef[]; won: boolean; closedAt: Date | null } | null;
   /** Needs `patients.medical.read`. */
   clinical: PatientClinical | null;
   /** Visit history and dental chart; need `treatments.read`. */
   visits: PatientVisit[] | null;
-  chart: Record<string, ToothCondition> | null;
+  chart: DentalChartData | null;
 }
 
 export interface PatientFormOptions {
-  dentists: NamedRef[];
+  /** Active dentists with the services they are assigned to; any of them can be the primary attending dentist. */
+  dentists: EligibleDentist[];
   hmos: NamedRef[];
+  /** Category tabs for the service picker. */
+  serviceCategories: TreatmentCategoryTab[];
 }

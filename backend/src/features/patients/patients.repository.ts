@@ -1,9 +1,11 @@
 import "server-only";
+import { providerWhere } from "@backend/features/providers/providers.repository";
+import { BILLING_ENABLED } from "@backend/config/features";
 import { Prisma } from "@backend/generated/prisma/client";
 import type { RecordScope } from "@backend/lib/authorization";
 import { consentTimestamp } from "@backend/lib/consent";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
-import type { ListPatientsQuery, PatientClinicalData, PatientData, PatientFilter, PatientMedicalDetail, PatientSummary } from "./patients.types";
+import type { ListPatientsQuery, PatientClinicalData, PatientFields, PatientFilter, PatientMedicalDetail, PatientSummary } from "./patients.types";
 
 const KID_MAX_AGE = 12;
 const SENIOR_MIN_AGE = 60;
@@ -11,11 +13,14 @@ const UPCOMING_LIMIT = 5;
 const VISIT_LIMIT = 50;
 
 /** Translates the user's RecordScope into a Prisma filter. Applied to EVERY query. */
-function scopeWhere(scope: RecordScope): Prisma.PatientWhereInput {
-  return {
-    clinicId: scope.clinicId,
-    ...(scope.assigneeId ? { primaryDentistId: scope.assigneeId } : {}),
-  };
+/** Shared with notifications so a notice about a record is visible exactly when the record is. */
+export function scopeWhere(scope: RecordScope): Prisma.PatientWhereInput {
+  return { clinicId: scope.clinicId, ...(scope.assigneeId ? attendedBy(scope.assigneeId) : {}) };
+}
+
+/** The one rule for a dentist's patients: their primary patients, and anyone with a planned treatment assigned to them. */
+export function attendedBy(dentistId: string): Prisma.PatientWhereInput {
+  return { OR: [{ primaryDentistId: dentistId }, { treatmentPlans: { some: { treatmentItems: { some: { dentistId, status: "planned" } } } } }] };
 }
 
 const summarySelect = {
@@ -52,6 +57,7 @@ async function filterWhere(scope: RecordScope, filter: PatientFilter, today: str
     case "kids":
       return { dob: { gt: yearsBefore(today, KID_MAX_AGE + 1) } };
     case "seniors":
+      if (!BILLING_ENABLED) return { dob: { lte: yearsBefore(today, SENIOR_MIN_AGE) } };
       return { OR: [{ scPwdId: { not: null } }, { dob: { lte: yearsBefore(today, SENIOR_MIN_AGE) } }] };
     case "birthdays": {
       // Prisma has no MONTH() filter, so match birth months with a parameterised query.
@@ -89,13 +95,21 @@ const fileSelect = (includeMedical: boolean, now: Date) =>
     medicalAlerts: includeMedical,
     medicalConditions: includeMedical,
     medications: includeMedical,
+    // Patient-reported answers the profile reflects; the full assessment loads only on its own tab.
+    assessment: includeMedical ? { select: { answers: true } } : false,
     contact: { select: { fullName: true, phone: true, email: true, address: true, preferredChannel: true, marketingOptIn: true } },
     primaryDentist: { select: { id: true, fullName: true } },
     payer: { select: { id: true, name: true } },
     patientGuardians: {
       where: { isPrimary: true },
       take: 1,
-      select: { relationship: true, guardianContact: { select: { fullName: true, phone: true } } },
+      select: { relationship: true, landline: true, landlineNa: true, guardianContact: { select: { fullName: true, phone: true } } },
+    },
+    // The treatments chosen on the lead that became this patient (latest one if there were several).
+    leads: {
+      orderBy: { convertedAt: "desc" },
+      take: 1,
+      select: { status: true, closedAt: true, services: { orderBy: { position: "asc" }, select: { service: { select: { id: true, name: true } } } } },
     },
     appointments: {
       where: { startsAt: { gte: now }, status: { notIn: ["cancelled", "no_show"] } },
@@ -106,7 +120,7 @@ const fileSelect = (includeMedical: boolean, now: Date) =>
   }) satisfies Prisma.PatientSelect;
 
 /** Contact, patient and emergency-contact fields, split for the three tables they live in. */
-function splitData(data: PatientData) {
+function splitData(data: PatientFields) {
   const { fullName, phone, email, address, preferredChannel, marketingOptIn, emergencyName, emergencyRelationship, emergencyPhone, dob, ...patient } = data;
   return {
     contact: { fullName, phone, email, address, preferredChannel, marketingOptIn },
@@ -117,13 +131,16 @@ function splitData(data: PatientData) {
 
 const clinicalColumns = (c: PatientClinicalData) => ({ medicalAlerts: c.allergies, medicalConditions: c.medicalConditions, medications: c.medications });
 
-async function replaceEmergencyContact(clinicId: string, patientId: string, emergency: ReturnType<typeof splitData>["emergency"], tx: TransactionClient) {
+/** The landline is only touched when given, so the profile form never clears what the assessment recorded. */
+export type EmergencyContactData = { fullName: string; phone: string | null; relationship: string | null; landline?: string | null; landlineNa?: boolean } | null;
+
+export async function replaceEmergencyContact(clinicId: string, patientId: string, emergency: EmergencyContactData, tx: TransactionClient) {
   const current = await tx.patientGuardian.findFirst({ where: { patientId, isPrimary: true }, select: { guardianContactId: true } });
   if (current && emergency) {
     await tx.contact.update({ where: { id: current.guardianContactId }, data: { fullName: emergency.fullName, phone: emergency.phone } });
     await tx.patientGuardian.update({
       where: { patientId_guardianContactId: { patientId, guardianContactId: current.guardianContactId } },
-      data: { relationship: emergency.relationship },
+      data: { relationship: emergency.relationship, landline: emergency.landline, landlineNa: emergency.landlineNa },
     });
     return;
   }
@@ -137,7 +154,9 @@ async function replaceEmergencyContact(clinicId: string, patientId: string, emer
       data: { clinicId, contactType: "guardian", fullName: emergency.fullName, phone: emergency.phone },
       select: { id: true },
     });
-    await tx.patientGuardian.create({ data: { patientId, guardianContactId: contact.id, relationship: emergency.relationship, isPrimary: true } });
+    await tx.patientGuardian.create({
+      data: { patientId, guardianContactId: contact.id, relationship: emergency.relationship, landline: emergency.landline, landlineNa: emergency.landlineNa, isPrimary: true },
+    });
   }
 }
 
@@ -150,7 +169,7 @@ export const patientsRepository = {
       prisma.patient.findMany({
         where,
         select: summarySelect,
-        orderBy: { contact: { fullName: "asc" } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),
@@ -193,32 +212,27 @@ export const patientsRepository = {
     return prisma.patient.findFirst({ where: { AND: [scopeWhere(scope), { id }] }, select: fileSelect(includeMedical, now) });
   },
 
-  /** Visits with their procedures, and every charted treatment item. Call only after a scoped lookup of the patient. */
+  /** Recent visits with their procedures. Call only after a scoped lookup of the patient. */
   treatmentHistory(patientId: string) {
-    return prisma.$transaction([
-      prisma.encounter.findMany({
-        where: { patientId },
-        orderBy: { occurredAt: "desc" },
-        take: VISIT_LIMIT,
-        select: {
-          id: true,
-          occurredAt: true,
-          dentist: { select: { fullName: true } },
-          treatmentItems: { select: { toothCode: true, service: { select: { name: true } } } },
-        },
-      }),
-      prisma.treatmentItem.findMany({
-        where: { plan: { patientId }, toothCode: { not: null } },
-        select: { toothCode: true, encounterId: true, service: { select: { name: true } } },
-      }),
-    ]);
+    return prisma.encounter.findMany({
+      where: { patientId },
+      orderBy: { occurredAt: "desc" },
+      take: VISIT_LIMIT,
+      select: {
+        id: true,
+        occurredAt: true,
+        dentist: { select: { fullName: true } },
+        treatmentItems: { select: { toothCode: true, service: { select: { name: true } } } },
+        appointment: { select: { visitNotes: { orderBy: { createdAt: "asc" }, select: { body: true } } } },
+      },
+    });
   },
 
   exists(scope: RecordScope, id: string, tx: TransactionClient) {
     return tx.patient.findFirst({ where: { AND: [scopeWhere(scope), { id }] }, select: { id: true, contactId: true, payerId: true } });
   },
 
-  async create(clinicId: string, patientNo: string, data: PatientData, clinical: PatientClinicalData | null, tx: TransactionClient) {
+  async create(clinicId: string, patientNo: string, data: PatientFields, clinical: PatientClinicalData | null, tx: TransactionClient) {
     const { contact, patient, emergency } = splitData(data);
     const { id: contactId } = await tx.contact.create({ data: { clinicId, contactType: "patient", ...contact, marketingOptInAt: consentTimestamp(false, contact.marketingOptIn) }, select: { id: true } });
     const created = await tx.patient.create({
@@ -229,11 +243,14 @@ export const patientsRepository = {
     return created;
   },
 
-  async update(clinicId: string, ids: { id: string; contactId: string }, data: PatientData, clinical: PatientClinicalData | null, tx: TransactionClient) {
+  async update(clinicId: string, ids: { id: string; contactId: string }, data: PatientFields, clinical: PatientClinicalData | null, tx: TransactionClient) {
     const { contact, patient, emergency } = splitData(data);
     const before = await tx.contact.findUniqueOrThrow({ where: { id: ids.contactId }, select: { marketingOptIn: true } });
     await tx.contact.update({ where: { id: ids.contactId }, data: { ...contact, marketingOptInAt: consentTimestamp(before.marketingOptIn, contact.marketingOptIn) } });
-    await tx.patient.update({ where: { id: ids.id }, data: { ...patient, ...(clinical ? clinicalColumns(clinical) : {}) } });
+    // The primary dentist only changes through a transfer, which records who, when and why.
+    // While billing is off the HMO and Senior/PWD fields are hidden; keep what is stored.
+    const coverage = BILLING_ENABLED ? {} : { payerId: undefined, hmoMemberNo: undefined, scPwdId: undefined };
+    await tx.patient.update({ where: { id: ids.id }, data: { ...patient, primaryDentistId: undefined, ...coverage, ...(clinical ? clinicalColumns(clinical) : {}) } });
     await replaceEmergencyContact(clinicId, ids.id, emergency, tx);
   },
 
@@ -245,22 +262,21 @@ export const patientsRepository = {
     return Number(row?.n ?? 0);
   },
 
+  /** Names, birthdays and mobiles of every patient in the clinic, for spotting duplicates on import. */
+  async identityKeys(clinicId: string, tx: TransactionClient = prisma) {
+    const rows = await tx.patient.findMany({ where: { clinicId }, select: { dob: true, contact: { select: { fullName: true, phone: true } } } });
+    return rows.map((r) => ({ fullName: r.contact.fullName, phone: r.contact.phone, dob: toDateString(r.dob) }));
+  },
+
   isClinicDentist(clinicId: string, userId: string, tx: TransactionClient) {
-    return tx.user.count({ where: { id: userId, clinicId, status: "active", userRoles: { some: { role: { code: "DENTIST" } } } } });
+    return tx.user.count({ where: { id: userId, ...providerWhere(clinicId) } });
   },
 
   isClinicHmo(clinicId: string, payerId: string, tx: TransactionClient) {
     return tx.payer.count({ where: { id: payerId, clinicId, payerType: "hmo" } });
   },
 
-  formOptions(clinicId: string) {
-    return Promise.all([
-      prisma.user.findMany({
-        where: { clinicId, status: "active", userRoles: { some: { role: { code: "DENTIST" } } } },
-        select: { id: true, fullName: true },
-        orderBy: { fullName: "asc" },
-      }),
-      prisma.payer.findMany({ where: { clinicId, payerType: "hmo" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    ]);
+  hmos(clinicId: string) {
+    return prisma.payer.findMany({ where: { clinicId, payerType: "hmo" }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   },
 };

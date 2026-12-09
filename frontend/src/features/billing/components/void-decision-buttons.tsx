@@ -20,10 +20,10 @@ export function VoidDecisionButtons({ invoiceId }: { invoiceId: string }) {
     });
   return (
     <span className="flex gap-2">
-      <button type="button" disabled={pending} onClick={() => decide(true)} className="h-9 rounded-full bg-[#B3261E] px-3 text-sm text-white disabled:opacity-50">
+      <button type="button" disabled={pending} onClick={() => decide(true)} className="h-8 rounded-full bg-[#0E2A47] px-3.5 text-xs text-white disabled:opacity-50">
         Approve
       </button>
-      <button type="button" disabled={pending} onClick={() => decide(false)} className="h-9 rounded-full border border-[#D5DCE5] bg-white px-3 text-sm disabled:opacity-50">
+      <button type="button" disabled={pending} onClick={() => decide(false)} className="h-8 rounded-full border border-[#D5DCE5] bg-white px-3.5 text-xs text-[#0E2A47] disabled:opacity-50">
         Decline
       </button>
     </span>

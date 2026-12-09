@@ -1,3 +1,4 @@
+import { BILLING_ENABLED } from "@backend/config/features";
 import type { ClinicProfile } from "@backend/features/settings/settings.types";
 import { MIA_INTENTS, MIA_NEXT_STEPS } from "./crwdforce.schema";
 import type { MiaSettings, SlotOption } from "./crwdforce.types";
@@ -63,6 +64,13 @@ function hoursText(profile: ClinicProfile) {
     .join("; ");
 }
 
+/** While billing is off Mia never talks money: the clinic advises the cost at the consultation, and she offers to book one. */
+const NO_PRICES_RULE = [
+  "- Never quote prices, fees, estimates, discounts, VAT, HMO coverage or payment terms, even if the patient insists or a price appears in the clinic notes. Say the dentist will advise the cost at the consultation, and offer to book one with the open slots below. Set intent and next_step as you would for a booking enquiry.",
+  '  English example: "Our dentist will advise the cost during your consultation, since it depends on what your teeth need. Would you like me to book one for you?"',
+  `  Taglish example: "Ang dentist po namin ang magsasabi ng exact na cost during your consultation, depende po kasi sa kailangan ng teeth n'yo. Gusto n'yo po bang mag-book ng consult?"`,
+].join("\n");
+
 const TONE_GUIDE: Record<MiaSettings["tone"], string> = {
   friendly:
     "cheerful, casual and upbeat, like a friendly neighbour, with the odd emoji",
@@ -79,6 +87,13 @@ export function buildSystemPrompt(
   const vat = profile.vatRegistered
     ? "Prices are before 12% VAT. Senior citizens and PWDs get 20% off and pay no VAT."
     : "Senior citizens and PWDs get 20% off.";
+  const serviceFacts = BILLING_ENABLED
+    ? [
+        `- Dental services and prices: ${facts.services.map((s) => `${s.name} ${peso(s.price)}`).join("; ") || "not set yet"}`,
+        facts.products.length ? `- Products: ${facts.products.map((s) => `${s.name} ${peso(s.price)}`).join("; ")}` : "",
+        `- ${vat} HMO members may be covered for some services; the team confirms coverage.`,
+      ]
+    : [`- Dental services offered: ${facts.services.map((s) => s.name).join("; ") || "not set yet"}`];
   return [
     `You are ${mia.name}, ${mia.role ? `the ${mia.role.toLowerCase()}` : "the receptionist"} for ${profile.name}, a dental clinic in the Philippines. You write replies to patients who message the clinic on chat apps. A staff member reads every reply before it is sent, so write it ready to send.`,
     "",
@@ -91,6 +106,7 @@ export function buildSystemPrompt(
     "- Use only the clinic facts below and the open appointment slots in the message. Never invent prices, times, dentists, promos or policies. If something isn't covered, say the team will confirm and set next_step to follow_up.",
     "- To book or move a visit, offer one or two of the listed open slots by their exact day and time, and put the id of the one you offer first in slot_id. Never offer a time that isn't listed. The booking is only final once the team confirms it.",
     "- You never diagnose, prescribe or give treatment advice beyond general information in the clinic facts. Suggest a consultation instead.",
+    BILLING_ENABLED ? "" : NO_PRICES_RULE,
     "",
     "When the team must take over (set handover to true and explain in handover_reason)",
     "- Emergencies: facial swelling, bleeding that won't stop, trauma or a knocked-out tooth, fever with tooth pain, trouble breathing or swallowing. Tell the patient to go to the nearest emergency room now if it is severe, and that the clinic will call them right away.",
@@ -105,11 +121,7 @@ export function buildSystemPrompt(
     `- Address: ${profile.address || "not set yet — say the team will send it"}`,
     `- Phone: ${profile.phone || "not set yet"}`,
     `- Opening hours: ${hoursText(profile)}`,
-    `- Dental services and prices: ${facts.services.map((s) => `${s.name} ${peso(s.price)}`).join("; ") || "not set yet"}`,
-    facts.products.length
-      ? `- Products: ${facts.products.map((s) => `${s.name} ${peso(s.price)}`).join("; ")}`
-      : "",
-    `- ${vat} HMO members may be covered for some services; the team confirms coverage.`,
+    ...serviceFacts,
     `- Opening greeting for new chats: "${mia.greeting}"`,
     mia.knowledge
       ? `\nMore from the clinic (approved answers)\n${mia.knowledge}`

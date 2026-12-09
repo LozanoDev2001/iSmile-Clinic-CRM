@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
 import { requireAuth } from "@backend/lib/authorization";
-import { createPatient, updatePatient } from "./patients.service";
+import type { TreatmentPage, TreatmentSearchInput } from "@backend/features/catalog/catalog.types";
+import { createPatient, searchPatientServices, updatePatient } from "./patients.service";
 import type { PatientClinicalInput, PatientInput } from "./patients.types";
 
 /** One flat form: patient fields plus, when `withClinical`, the clinical fields (each schema keeps only its own keys). */
@@ -23,4 +24,8 @@ export async function updatePatientAction(id: string, values: PatientFormValues,
     revalidatePath("/patients", "layout");
     return { id };
   }, "Patient details saved.");
+}
+
+export async function searchPatientServicesAction(query: TreatmentSearchInput): Promise<ActionResult<TreatmentPage>> {
+  return runAction(async () => searchPatientServices(await requireAuth(), query));
 }

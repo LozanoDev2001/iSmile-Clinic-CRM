@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 const PILL_TONES = {
   green: "bg-[#D7F2E5] text-[#0B3D26]",
   purple: "bg-[#E6E0FA] text-[#3D2A7A]",
-  amber: "bg-[#FDE3BD] text-[#7A4300]",
+  amber: "bg-[#FDE3BD] text-[#5A3500]",
   red: "bg-[#FBD9D4] text-[#8A1E12]",
   muted: "bg-[#EEF1F5] text-[#5E6B7E]",
 } as const;

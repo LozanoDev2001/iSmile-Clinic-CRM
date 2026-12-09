@@ -10,6 +10,7 @@ import {
   markMessageSent,
   receiveMessage,
   reply,
+  startViberConversation,
   saveGreeting,
   saveSavedReplies,
   sendBroadcast,
@@ -34,6 +35,14 @@ export async function replyAction(
     await reply(await requireAuth(), conversationId, { body });
     revalidate();
     return undefined;
+  });
+}
+
+export async function startViberConversationAction(input: { patientId: string; body: string }): Promise<ActionResult<{ conversationId: string; status: string }>> {
+  return runAction(async () => {
+    const started = await startViberConversation(await requireAuth(), input);
+    revalidate();
+    return started;
   });
 }
 

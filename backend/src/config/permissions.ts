@@ -7,6 +7,8 @@
  * Note: a permission only says WHAT a user may do. WHICH records they may touch
  * is decided by clinic and record scoping in src/lib/authorization.ts.
  */
+import { BILLING_ENABLED } from "./features";
+
 export const PERMISSIONS = [
   "dashboards.frontdesk",
   "dashboards.dentist",
@@ -39,6 +41,8 @@ export const PERMISSIONS = [
   "appointments.create",
   "appointments.update",
   "appointments.cancel",
+
+  "dentists.read",
 
   "billing.read",
   "billing.create",
@@ -80,6 +84,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   DENTAL_ASSISTANT: "Dental assistant",
 };
 
+/** Roles that may hold a clinical provider profile (treat patients); the profile, not the role, makes them bookable. */
+export const CLINICAL_PROVIDER_ROLES: readonly Role[] = ["OWNER", "GENERAL_MANAGER", "DENTIST"];
+
 /** Roles limited to records explicitly assigned to them (record-level access). */
 export const ASSIGNED_RECORDS_ONLY_ROLES: readonly Role[] = ["DENTIST"];
 
@@ -95,6 +102,11 @@ export const ASSIGNABLE_ROLES: Record<Role, readonly Role[]> = {
   ACCOUNTS: [],
   DENTAL_ASSISTANT: [],
 };
+
+/** Roles offered when inviting or changing a role; Accounts exists only for billing, so it is hidden while billing is off. */
+export function pickableRoles(actor: Role): Role[] {
+  return ASSIGNABLE_ROLES[actor].filter((r) => BILLING_ENABLED || r !== "ACCOUNTS");
+}
 
 export function isRole(value: string): value is Role {
   return (ROLES as readonly string[]).includes(value);

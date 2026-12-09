@@ -1,16 +1,20 @@
+import { CountUp } from "@/features/reports/components/count-up";
+import { ReportDocument } from "@/features/reports/components/report-document";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowUpRight,
-  Coins,
+  Camera,
   Landmark,
-  ShieldCheck,
   TrendingUp,
   UserRound,
 } from "lucide-react";
 import { MiniCalendar } from "@/features/dashboard/components/mini-calendar";
 import { RevenueChartPanel } from "@/features/dashboard/components/revenue-chart-panel";
 import { Avatar } from "@/components/shared/avatar";
+import { StaffAvatar } from "@/components/shared/staff-avatar";
+import { ProfilePhotoTrigger } from "@/features/auth/components/profile-photo-dialog";
+import { getMyPhoto } from "@backend/features/auth/auth.service";
 import { Pill } from "@/components/shared/pill";
 import { CLINIC_TIME_ZONE, CLINIC_UTC_OFFSET } from "@/config/clinic";
 import {
@@ -21,6 +25,20 @@ import {
 } from "@/features/dashboard/components/dashboard-widgets";
 import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "@backend/config/permissions";
+import { ClinicKpisPanel } from "@/features/dashboard/components/clinic-kpis";
+import { LeadPerformancePanel } from "@/features/dashboard/components/lead-performance-panel";
+import { FrontDeskTips } from "@/features/dashboard/components/front-desk-tips";
+import { showsFrontDeskRail } from "@/features/dashboard/front-desk-access";
+import { fullPeso, greetingName, percentChange } from "@/features/dashboard/format";
+import { ChatFab } from "@/features/dashboard/components/chat-fab";
+import { DentistGreetingLine } from "@/features/dashboard/components/dentist-dashboard";
+import { AutoRefresh } from "@/features/dashboard/components/live";
+import { miaStatus } from "@backend/features/crwdforce/crwdforce.service";
+import { ApprovalsPanel } from "@/features/dashboard/components/approvals-panel";
+import { RoleDashboards } from "@/features/dashboard/components/role-dashboards";
+import { getBillingOverview } from "@backend/features/billing/billing.service";
+import { BILLING_ENABLED } from "@backend/config/features";
+import { getClinicKpis, getLeadPerformance, getOwnerMonth } from "@backend/features/dashboard/dashboard.service";
 import { getPatientStats } from "@backend/features/patients/patients.service";
 import { getTeamOverview } from "@backend/features/users/team.service";
 import { can, requirePageUser } from "@backend/lib/authorization";
@@ -29,8 +47,6 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 const TEAM_LIMIT = 5;
 
-// Peso placeholder keeps empty values as wide as real amounts.
-const NO_DATA = "₱ —";
 
 function clinicNow() {
   const now = new Date();
@@ -61,6 +77,17 @@ function clinicNow() {
   };
 }
 
+const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
+
+function changePill(value: number, previous: number | undefined) {
+  const change = previous === undefined ? null : percentChange(value, previous);
+  if (!change) return <Pill tone="muted">No earlier month</Pill>;
+  return <Pill tone={value >= (previous ?? 0) ? "green" : "red"}>{change}</Pill>;
+}
+
+/** The dashboard re-reads its data this often while the tab is visible. */
+const REFRESH_SECONDS = 60;
+
 function greeting(hour: number) {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
@@ -75,6 +102,7 @@ const REPORTS = [
     href: "/reports",
     cta: "Open in Reports",
     dark: true,
+    money: true,
   },
   {
     group: "Sales",
@@ -82,6 +110,7 @@ const REPORTS = [
     desc: "Every sales invoice for the month, with totals by dentist, payer and payment method.",
     href: "/reports",
     cta: "Open in Reports",
+    money: true,
   },
   {
     group: "Team",
@@ -89,6 +118,7 @@ const REPORTS = [
     desc: "Visits, revenue and professional fees per dentist.",
     href: "/reports",
     cta: "Open in Reports",
+    money: true,
   },
   {
     group: "Collections",
@@ -96,6 +126,7 @@ const REPORTS = [
     desc: "Unpaid patient and HMO balances by how long they have been open.",
     href: "/billing",
     cta: "Open in Billing",
+    money: true,
   },
   {
     group: "Growth",
@@ -106,112 +137,142 @@ const REPORTS = [
   },
 ];
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ kpi?: string; from?: string; to?: string; sview?: string; sdate?: string }> }) {
   const user = await requirePageUser(); // cached: same lookup as the layout
+  const { kpi, from, to, sview, sdate } = await searchParams;
+  const kpiQuery = kpi === "custom" ? { from, to } : { days: kpi };
   const { isoDate, hour, longDate, monthStart } = clinicNow();
   const ownerView = can(user, "dashboards.owner");
   const canBilling = ownerView && can(user, "billing.read");
   const canPatients = can(user, "patients.read");
   const canTeam = ownerView && can(user, "users.read");
+  const canLeadChart = ownerView && can(user, "leads.read");
 
-  const [patientStats, team] = await Promise.all([
+  const [patientStats, team, photo, kpis, month, billing, leadPerformance] = await Promise.all([
     canPatients ? getPatientStats(user, monthStart) : null,
     canTeam ? getTeamOverview(user) : null,
+    getMyPhoto(user),
+    ownerView || can(user, "dashboards.frontdesk") ? getClinicKpis(user, kpiQuery) : null,
+    canBilling || (ownerView && !BILLING_ENABLED) ? getOwnerMonth(user) : null,
+    canBilling ? getBillingOverview(user) : null,
+    canLeadChart ? getLeadPerformance(user, kpiQuery) : null,
   ]);
   const activeTeam = team?.members.filter((member) => member.status !== "DEACTIVATED") ?? [];
-  const displayName = user.name.startsWith("Dr")
-    ? user.name
-    : user.name.split(" ")[0];
+  const displayName = greetingName(user.name);
+  const dentistView = !ownerView && can(user, "dashboards.dentist") && can(user, "appointments.read");
+  const chat = can(user, "crwdforce.read") ? { href: "/crwdforce", label: "Open crwdForce (Mia)" } : can(user, "messaging.read") ? { href: "/messaging", label: "Open messaging" } : null;
+  const current = month?.trend[month.trend.length - 1];
+  const previous = month?.trend[month.trend.length - 2];
+  const monthName = monthLabel.format(new Date(`${isoDate.slice(0, 7)}-01T00:00:00Z`));
+  const approvals = billing?.pendingVoids ?? [];
+  const pdfTitle = `${ROLE_LABELS[user.role]} dashboard`;
+  // The KPI window when there is one, otherwise today: the day the snapshot shows.
+  const pdfPeriod = kpis ? { from: kpis.from, to: kpis.to } : { from: isoDate, to: isoDate };
+  const pdfDetails = [user.name, ...(kpis ? [`KPIs compared with the ${kpis.days} days before`] : [])];
 
   return (
     <div className="flex flex-col gap-4 max-[720px]:gap-3">
-      <div className="flex flex-wrap items-end gap-3">
+      <AutoRefresh seconds={REFRESH_SECONDS} />
+      {chat ? <ChatFab href={chat.href} label={chat.label} online={can(user, "crwdforce.read") && miaStatus().connected} /> : null}
+      <div className="flex flex-wrap items-center gap-3.5 print:hidden">
+        <ProfilePhotoTrigger name={user.name} photo={photo} className="relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-[#1D5296] print:hidden">
+          <StaffAvatar name={user.name} photo={photo} className="size-[72px] text-[28px] max-[720px]:size-14" />
+          <span className="absolute -right-1 -bottom-1 grid size-7 place-items-center rounded-full border-2 border-white bg-[#F39A1E] text-[#0E2A47]" aria-hidden>
+            <Camera className="size-3.5" />
+          </span>
+        </ProfilePhotoTrigger>
         <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-1">
           <h1 className="text-[34px] leading-tight font-normal tracking-[-0.01em] max-[720px]:text-2xl">
             {greeting(hour)}, {displayName}
           </h1>
           <p className="text-[13px] text-[#5E6B7E] max-[720px]:text-xs">
             {longDate}
-            {patientStats
-              ? ` · ${patientStats.total.toLocaleString("en-PH")} patients on file`
+            {dentistView ? <DentistGreetingLine user={user} /> : null}
+            {patientStats && !dentistView
+              ? ` · ${patientStats.total.toLocaleString("en-PH")} ${patientStats.total === 1 ? "patient" : "patients"} on file`
+              : ""}
+            {approvals.length
+              ? ` · ${approvals.length} ${approvals.length === 1 ? "approval" : "approvals"} waiting for you`
               : ""}
           </p>
         </div>
-        {canTeam ? (
-          <Link
-            href="/settings/team"
-            className="btn-navy inline-flex h-11 items-center gap-2 rounded-full px-[18px] text-[13px] text-white"
-          >
-            <ShieldCheck className="size-4" strokeWidth={1.8} aria-hidden />
-            Team and roles
-          </Link>
-        ) : null}
       </div>
 
+      <ReportDocument title={pdfTitle} period={pdfPeriod} details={pdfDetails} className="max-[720px]:gap-3">
+      {showsFrontDeskRail(user) ? <FrontDeskTips isoDate={isoDate} /> : null}
+
+      {kpis ? <ClinicKpisPanel data={kpis} title={ownerView ? "Clinic KPIs · leading indicators" : "Front desk KPIs"} /> : null}
+
+      {ownerView ? (
       <div className="flex flex-wrap items-stretch gap-4 max-[720px]:gap-3">
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-4 max-[720px]:gap-3">
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3 max-[720px]:grid-cols-2 max-[720px]:gap-2.5">
-            {canBilling ? (
+          {/* Phones show two columns; an odd last card spans both so the row has no gap. */}
+          <div className="report-stagger grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3 max-[720px]:grid-cols-2 max-[720px]:gap-2.5 max-[720px]:[&>*:last-child:nth-child(odd)]:col-span-2">
+            {current && billing && month ? (
               <>
                 <StatCard
-                  href="/billing"
+                  href="/reports"
                   icon={TrendingUp}
                   chipClass="bg-[#DCEAFB] text-[#1D5296]"
-                  label="Net revenue · this month"
-                  value={NO_DATA}
-                  badge={<Pill tone="muted">Needs Billing</Pill>}
-                />
-                <StatCard
-                  href="/billing"
-                  icon={Coins}
-                  chipClass="bg-[#D7F2E5] text-[#2E8A57]"
-                  label="Net income · this month"
-                  value={NO_DATA}
-                  badge={<Pill tone="muted">Needs Billing</Pill>}
+                  label={`Net revenue · ${monthName}`}
+                  value={<CountUp value={current.revenue} kind="compact-peso" />}
+                  badge={changePill(current.revenue, previous?.revenue)}
                 />
                 <StatCard
                   href="/billing"
                   icon={Landmark}
                   chipClass="bg-[#FDE3BD] text-[#A55A00]"
-                  label="Cash in bank"
-                  value={NO_DATA}
-                  badge={<Pill tone="muted">Needs Billing</Pill>}
+                  label={`Collected · ${monthName}`}
+                  value={<CountUp value={billing.collectedThisMonth} kind="compact-peso" />}
+                  badge={changePill(billing.collectedThisMonth, billing.collectedLastMonthToDate)}
+                />
+                <StatCard
+                  href="/calendar"
+                  icon={UserRound}
+                  chipClass="bg-[#FBD9D4] text-[#A1301F]"
+                  label={`Patient visits · ${monthName}`}
+                  value={<CountUp value={month.visits} kind="count" />}
+                  badge={<Pill tone="purple">{month.patientsSeen} {month.patientsSeen === 1 ? "patient" : "patients"}</Pill>}
                 />
               </>
-            ) : null}
-            {patientStats ? (
-              <StatCard
-                href="/patients"
-                icon={UserRound}
-                chipClass="bg-[#FBD9D4] text-[#A1301F]"
-                label="Patients on file"
-                value={patientStats.total.toLocaleString("en-PH")}
-                badge={
-                  <Pill tone="purple">
-                    +{patientStats.createdSince} this month
-                  </Pill>
-                }
-              />
-            ) : null}
+            ) : (
+              <>
+                {patientStats ? (
+                  <StatCard
+                    href="/patients"
+                    icon={UserRound}
+                    chipClass="bg-[#FBD9D4] text-[#A1301F]"
+                    label="Patients on file"
+                    value={<CountUp value={patientStats.total} kind="count" />}
+                    badge={
+                      <Pill tone="purple">
+                        +{patientStats.createdSince} this month
+                      </Pill>
+                    }
+                  />
+                ) : null}
+                {month ? (
+                  <StatCard
+                    href="/calendar"
+                    icon={UserRound}
+                    chipClass="bg-[#DCEAFB] text-[#1D5296]"
+                    label={`Patient visits · ${monthName}`}
+                    value={<CountUp value={month.visits} kind="count" />}
+                    badge={<Pill tone="purple">{month.patientsSeen} {month.patientsSeen === 1 ? "patient" : "patients"}</Pill>}
+                  />
+                ) : null}
+              </>
+            )}
           </div>
 
-          {canBilling ? <RevenueChartPanel isoDate={isoDate} /> : null}
+          {month && billing ? <RevenueChartPanel trend={month.trend} collectedThisMonth={billing.collectedThisMonth} /> : null}
 
           <div className="flex grow flex-wrap items-stretch gap-4 max-[720px]:gap-3">
-            {ownerView ? (
-              <Panel
-                title="Approvals waiting"
-                action={<Pill tone="green">All clear</Pill>}
-                className="flex-[1_1_300px] gap-2.5 min-[721px]:min-h-[387px]"
-              >
-                <p className="rounded-2xl bg-[#F4F6F9] px-3.5 py-4 text-[13px] text-[#5E6B7E]">
-                  Nothing waiting for you. Discount, refund and cancellation
-                  requests will appear here once Billing is live.
-                </p>
-              </Panel>
-            ) : null}
+            {BILLING_ENABLED ? <ApprovalsPanel approvals={approvals} className="flex-[1_1_300px] min-[721px]:min-h-[387px]" /> : null}
 
-            {team ? (
+            {leadPerformance ? (
+              <LeadPerformancePanel data={leadPerformance} className="flex-[2_1_480px]" />
+            ) : team ? (
               <Panel
                 title="Team"
                 action={<TextLink href="/settings/team">Manage team</TextLink>}
@@ -259,10 +320,10 @@ export default async function DashboardPage() {
             <MiniCalendar today={isoDate} />
           </Panel>
 
-          {canBilling ? (
+          {billing ? (
             <section
               aria-label="Cash position"
-              className="card-blue flex flex-col gap-3 rounded-[22px] px-5 py-[18px] text-white max-[720px]:rounded-[20px] max-[720px]:p-4"
+              className="card-blue report-enter flex flex-col gap-3 rounded-[22px] px-5 py-[18px] text-white max-[720px]:rounded-[20px] max-[720px]:p-4"
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm text-[#D3E2F5]">Cash position</span>
@@ -273,23 +334,23 @@ export default async function DashboardPage() {
                 />
               </div>
               <span className="text-[34px] leading-tight font-light tabular-nums max-[720px]:text-2xl">
-                {NO_DATA}
+                {fullPeso(billing.unpaidBalance + billing.hmoPending)}
               </span>
               <span className="text-xs text-[#D3E2F5]">
-                Cash in bank appears once Billing is set up.
+                Owed to the clinic by patients and HMOs
               </span>
               {[
-                "Cash on hand (float)",
-                "Owed by patients",
-                "Owed by HMOs",
-                "Collected this month",
-              ].map((label) => (
+                { label: "Owed by patients", value: billing.unpaidBalance },
+                { label: "Owed by HMOs", value: billing.hmoPending },
+                { label: "Collected today", value: billing.collectedToday },
+                { label: `Collected in ${monthName}`, value: billing.collectedThisMonth },
+              ].map((row) => (
                 <div
-                  key={label}
+                  key={row.label}
                   className="flex justify-between border-t border-[#3A74B6] pt-2 text-[13px]"
                 >
-                  <span className="text-[#D3E2F5]">{label}</span>
-                  <span className="tabular-nums">{NO_DATA}</span>
+                  <span className="text-[#D3E2F5]">{row.label}</span>
+                  <span className="tabular-nums">{fullPeso(row.value)}</span>
                 </div>
               ))}
             </section>
@@ -298,7 +359,7 @@ export default async function DashboardPage() {
           {ownerView && can(user, "crwdforce.read") ? (
             <section
               aria-label="Mia this month"
-              className="card-amber flex grow flex-col gap-2 rounded-[22px] px-5 py-[18px] text-[#0E2A47] max-[720px]:rounded-[20px] max-[720px]:p-4"
+              className="card-amber report-enter flex grow flex-col gap-2 rounded-[22px] px-5 py-[18px] text-[#0E2A47] max-[720px]:rounded-[20px] max-[720px]:p-4"
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm">Mia this month</span>
@@ -317,9 +378,12 @@ export default async function DashboardPage() {
           ) : null}
         </div>
       </div>
+      ) : (
+        <RoleDashboards user={user} isoDate={isoDate} schedule={{ view: sview, date: sdate }} />
+      )}
 
       {ownerView && can(user, "reports.read") ? (
-        <section aria-label="Owner reports" className="flex flex-col gap-3">
+        <section aria-label="Owner reports" className="flex flex-col gap-3 print:hidden">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-xl font-medium max-[720px]:text-base">Owner reports</h2>
             <span className="text-xs text-[#5E6B7E]">
@@ -327,8 +391,8 @@ export default async function DashboardPage() {
               download as PDF once each module is live
             </span>
           </div>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3 max-[720px]:grid-cols-1 max-[720px]:gap-2.5">
-            {REPORTS.map((r) => (
+          <div className="report-stagger grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3 max-[720px]:grid-cols-1 max-[720px]:gap-2.5">
+            {REPORTS.filter((r) => BILLING_ENABLED || !r.money).map((r) => (
               <Link
                 key={r.title}
                 href={r.href}
@@ -370,6 +434,7 @@ export default async function DashboardPage() {
           </div>
         </section>
       ) : null}
+      </ReportDocument>
     </div>
   );
 }

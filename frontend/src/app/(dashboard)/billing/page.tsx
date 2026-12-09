@@ -5,15 +5,11 @@ import { Plus } from "lucide-react";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { clinicToday } from "@/config/clinic";
 import { formatLongDate } from "@/features/appointments/calendar-state";
-import { AuditTab } from "@/features/billing/audit/audit-tab";
 import { CollectionsTab } from "@/features/billing/bank/collections-tab";
-import { BillingReportsTab } from "@/features/billing/reports/billing-reports-tab";
 import { PlansTab } from "@/features/billing/plans/plans-tab";
-import { ClaimsTab } from "@/features/billing/claims/claims-tab";
 import { BILLING_TABS, billingHref, type BillingSearchParams, type BillingTabProps } from "@/features/billing/billing-tabs";
 import { InvoicesView, OverviewView, VoidRequests } from "@/features/billing/components/billing-views";
 import { InvoicePanel } from "@/features/billing/components/invoice-panel";
-import { TaxTab } from "@/features/billing/tax/tax-tab";
 import { cn } from "@/lib/utils";
 import { canBillingTab } from "@backend/features/billing/billing.access";
 import { invoiceIdSchema, listInvoicesQuerySchema } from "@backend/features/billing/billing.schema";
@@ -33,7 +29,7 @@ async function OverviewTab({ user }: BillingTabProps) {
 }
 
 async function InvoicesTab({ user, params }: BillingTabProps) {
-  const query = listInvoicesQuerySchema.parse({ filter: params.filter, search: params.q, page: 1 });
+  const query = listInvoicesQuerySchema.parse({ filter: params.filter, search: params.q, page: params.page });
   const result = await listInvoices(user, query);
   const selectedId = invoiceIdSchema.safeParse(params.inv).success ? params.inv : result.items[0]?.id;
   const selected = selectedId ? await getInvoice(user, selectedId) : null;
@@ -42,6 +38,7 @@ async function InvoicesTab({ user, params }: BillingTabProps) {
       result={result}
       filter={query.filter}
       search={query.search}
+      page={query.page}
       selectedId={selected?.id}
       aside={selected ? <InvoicePanel invoice={selected} canPay={can(user, "billing.update")} canApprove={can(user, "billing.approve")} /> : null}
     />
@@ -51,12 +48,8 @@ async function InvoicesTab({ user, params }: BillingTabProps) {
 const TAB_VIEWS: Record<string, (props: BillingTabProps) => Promise<ReactNode>> = {
   overview: OverviewTab,
   invoices: InvoicesTab,
-  claims: ClaimsTab,
   plans: PlansTab,
   collections: CollectionsTab,
-  tax: TaxTab,
-  reports: BillingReportsTab,
-  audit: AuditTab,
 };
 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -77,14 +70,14 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           <p className="text-[13px] text-[#5E6B7E]">Invoices, payment plans and collections · as of {formatLongDate(clinicToday())}</p>
         </div>
         {can(user, "billing.create") ? (
-          <Link href="/billing/checkout" className="inline-flex h-11 items-center gap-2 rounded-full bg-[#F39A1E] px-5 text-sm font-medium text-[#0E2A47] hover:brightness-105">
+          <Link href="/billing/checkout" className="fill-orange inline-flex h-11 items-center gap-1 rounded-full px-5 text-sm font-medium text-[#0E2A47] hover:brightness-105">
             <Plus className="size-4" aria-hidden />
             New sales invoice
           </Link>
         ) : null}
       </div>
 
-      <nav aria-label="Billing sections" className="flex flex-wrap gap-1.5 self-start rounded-[24px] bg-white p-1.5">
+      <nav aria-label="Billing sections" className="flex flex-wrap gap-1.5 rounded-[24px] bg-white p-1.5">
         {tabs.map((t) => (
           <Link
             key={t.param}

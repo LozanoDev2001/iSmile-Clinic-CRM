@@ -16,8 +16,17 @@ export interface PatientChoice {
   patientNo: string;
 }
 
+interface PatientPickerProps {
+  value: PatientChoice | null;
+  onChange: (p: PatientChoice | null) => void;
+  inputId: string;
+  /** "rounded" matches forms whose fields have rounded corners instead of pill ends. */
+  shape?: "pill" | "rounded";
+  placeholder?: string;
+}
+
 /** Searchable patient dropdown backed by /api/patients; lists patients on open and narrows as you type. */
-export function PatientPicker({ value, onChange, inputId }: { value: PatientChoice | null; onChange: (p: PatientChoice | null) => void; inputId: string }) {
+export function PatientPicker({ value, onChange, inputId, shape = "pill", placeholder = "Select or search a patient by name, patient no. or mobile" }: PatientPickerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -106,7 +115,8 @@ export function PatientPicker({ value, onChange, inputId }: { value: PatientChoi
     <div ref={rootRef} className="relative">
       <div
         className={cn(
-          "flex h-12 items-center gap-2 rounded-full border bg-white px-4 transition-colors",
+          "flex h-12 items-center gap-2 border bg-white px-4 transition-colors",
+          shape === "pill" ? "rounded-full" : "rounded-2xl",
           open ? "border-[#1D5296] ring-3 ring-[#1D5296]/15" : "border-[#D5DCE5] hover:border-[#A9B6C6]",
         )}
       >
@@ -128,7 +138,7 @@ export function PatientPicker({ value, onChange, inputId }: { value: PatientChoi
           onClick={() => setOpen(true)}
           onKeyDown={onKeyDown}
           autoComplete="off"
-          placeholder="Select or search a patient by name, patient no. or mobile"
+          placeholder={placeholder}
           className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[#8A97A8]"
         />
         <button type="button" tabIndex={-1} aria-label={open ? "Close patient list" : "Open patient list"} onClick={() => setOpen((o) => !o)} className="grid size-7 place-items-center rounded-full text-[#5E6B7E] hover:bg-[#F4F6F9]">

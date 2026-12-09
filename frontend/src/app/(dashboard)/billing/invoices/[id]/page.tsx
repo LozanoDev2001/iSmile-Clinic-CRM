@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/shared/access-denied";
+import { clinicLogoSrc } from "@/components/shared/brand-logos";
 import { InvoiceActions } from "@/features/billing/components/invoice-actions";
 import { InvoiceDocument } from "@/features/billing/components/invoice-document";
 import { invoiceIdSchema } from "@backend/features/billing/billing.schema";
@@ -24,9 +25,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <ArrowLeft className="size-4" aria-hidden />
         Sales invoices
       </Link>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,820px)_340px] xl:items-start">
-        <InvoiceDocument invoice={invoice} clinic={clinic} />
-        <InvoiceActions invoice={invoice} canPay={can(user, "billing.update")} canCancel={can(user, "billing.update")} canApprove={can(user, "billing.approve")} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+        {/* A grey desk behind the sheet; the sheet keeps its A4 size and scrolls sideways on narrow screens. */}
+        <div className="min-w-0 overflow-x-auto rounded-[24px] bg-[#E6EBF1] p-4 sm:p-8 print:overflow-visible print:bg-transparent print:p-0">
+          <InvoiceDocument invoice={invoice} clinic={clinic} logoSrc={clinicLogoSrc()} />
+        </div>
+        <div className="xl:sticky xl:top-4">
+          <InvoiceActions invoice={invoice} canPay={can(user, "billing.update")} canCancel={can(user, "billing.update")} canApprove={can(user, "billing.approve")} />
+        </div>
       </div>
     </div>
   );

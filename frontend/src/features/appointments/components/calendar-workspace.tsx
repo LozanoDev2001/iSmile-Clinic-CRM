@@ -1,6 +1,7 @@
 import { clinicToday } from "@/config/clinic";
-import { getBookingOptions, listAppointments } from "@backend/features/appointments/appointments.service";
+import { getAppointmentNotes, getBookingOptions, listAppointments } from "@backend/features/appointments/appointments.service";
 import { getInvoicesForAppointments } from "@backend/features/billing/billing.service";
+import type { InvoiceSummary } from "@backend/features/billing/billing.types";
 import type { AppointmentStatus } from "@backend/features/appointments/appointments.types";
 import { getPatientSummary } from "@backend/features/patients/patients.service";
 import { openingHoursOn } from "@backend/features/settings/settings.types";
@@ -29,11 +30,14 @@ export async function CalendarWorkspace({ user, params }: { user: AuthUser; para
   const now = new Date();
   const next = range.from <= today && today <= range.to ? visible.find((a) => WAITING.includes(a.status) && a.endsAt > now) : undefined;
   const selected = state.appt ? appointments.find((a) => a.id === state.appt) : undefined;
-  const invoices = selected?.status === "completed" ? await getInvoicesForAppointments(user, [selected.id]) : {};
+  const [invoices, notes] = await Promise.all([
+    selected?.status === "completed" ? getInvoicesForAppointments(user, [selected.id]) : Promise.resolve<Record<string, InvoiceSummary>>({}),
+    selected ? getAppointmentNotes(user, selected.id) : [],
+  ]);
   const preselected = state.form === "new" && state.patient && can(user, "patients.read") ? await getPatientSummary(user, state.patient) : null;
   const hours = openingHoursOn(options.hours, state.date);
   const canBook = can(user, "appointments.create");
-  const closeHref = calendarHref(state, { form: undefined, patient: undefined });
+  const closeHref = calendarHref(state, { form: undefined, patient: undefined, dentist: undefined });
 
   return (
     <div className="grid gap-4 xl:grid-cols-[260px_minmax(0,1fr)] xl:items-start">
@@ -53,6 +57,7 @@ export async function CalendarWorkspace({ user, params }: { user: AuthUser; para
               canUpdate={can(user, "appointments.update")}
               canCancel={can(user, "appointments.cancel")}
               invoice={invoices[selected.id] ?? null}
+              notes={notes}
               canInvoice={can(user, "billing.create")}
             />
           ) : null}

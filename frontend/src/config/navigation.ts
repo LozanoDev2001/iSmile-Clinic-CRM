@@ -1,13 +1,13 @@
 import {
   CalendarDays,
   ChartLine,
-  CreditCard,
   Filter,
   Headphones,
   LayoutGrid,
   MessageSquare,
   Settings,
   SquareUser,
+  UserRound,
   Stethoscope,
   Users,
   type LucideIcon,
@@ -77,14 +77,7 @@ export const NAV_MODULES: NavModule[] = [
     href: "/dentists",
     label: "Dentists",
     icon: Stethoscope,
-    permission: "appointments.read",
-  },
-  {
-    key: "billing",
-    href: "/billing",
-    label: "Billing",
-    icon: CreditCard,
-    permission: "billing.read",
+    permission: "dentists.read",
   },
   {
     key: "reports",
@@ -93,7 +86,9 @@ export const NAV_MODULES: NavModule[] = [
     icon: ChartLine,
     permission: "reports.read",
   },
-  { key: "settings", href: "/settings", label: "Settings", icon: Settings },
+  { key: "settings", href: "/settings", label: "Settings", icon: Settings, permission: "settings.read" },
+  // Shown in place of Settings for people without Settings access, so everyone can reach their own profile.
+  { key: "profile", href: "/profile", label: "My profile", shortLabel: "Profile", icon: UserRound },
 ];
 
 export function findComingSoonModule(key: string): NavModule | undefined {

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { ClinicLogo } from "@/components/shared/brand-logos";
 import { SearchBox } from "@/components/shared/search-box";
 import { clinicDateOf, clinicToday } from "@/config/clinic";
 import { cn } from "@/lib/utils";
 import { INVOICE_FILTERS } from "@backend/features/billing/billing.schema";
-import type { BillingOverview, InvoiceFilter, InvoiceSummary } from "@backend/features/billing/billing.types";
-import { STATUS_META, formatOn, formatWhen, methodLabel, peso, statusLabel } from "../format";
+import type { BillingOverview, InvoiceFilter, InvoiceList, InvoiceListItem, InvoiceSummary } from "@backend/features/billing/billing.types";
+import { DISCOUNT_LABELS, STATUS_META, formatOn, formatWhen, methodLabel, peso } from "../format";
 import { billingHref } from "../billing-tabs";
 import { VoidDecisionButtons } from "./void-decision-buttons";
 
@@ -151,20 +152,54 @@ export function VoidRequests({ overview: o }: { overview: BillingOverview }) {
   );
 }
 
-const FILTER_LABELS: Record<InvoiceFilter, string> = { all: "All", unpaid: "Unpaid", paid: "Paid", void: "Cancelled" };
+const FILTER_LABELS: Record<InvoiceFilter, string> = { all: "All", unpaid: "Unpaid", part_paid: "Partially paid", hmo: "HMO claim", paid: "Paid", void: "Cancelled" };
+const HMO_CLAIM_PILL = "bg-[#C9DDF5] text-[#123A66]";
 const th = "border-b border-[#E3E7ED] px-3.5 py-3 text-left text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-[#5E6B7E] uppercase";
-const td = "border-b border-[#EDF0F4] px-3.5 py-[11px] text-[13px] whitespace-nowrap";
+const td = "border-b border-[#EDF0F4] px-3.5 py-[14px] text-[13px] whitespace-nowrap";
+const pageButton = "inline-flex h-9 items-center rounded-full border border-[#D5DCE5] bg-white px-4 text-[13px]";
+
+/** Who pays, as the invoice list shows it: the HMO with its LOA, the SC/PWD discount, or self-pay. */
+function payerLabel(i: InvoiceListItem) {
+  if (i.payerName) return i.loaNo ? `${i.payerName} · ${i.loaNo}` : i.payerName;
+  return i.discountType === "none" ? "Self-pay" : DISCOUNT_LABELS[i.discountType];
+}
+
+/** Settled invoices with an HMO share read as HMO claims; everything else uses its payment status. */
+function listStatus(i: InvoiceSummary) {
+  if (i.status === "paid" && i.hmoDue > 0) return { label: "HMO claim", className: HMO_CLAIM_PILL };
+  return { label: STATUS_META[i.status].label, className: STATUS_META[i.status].className };
+}
 
 interface InvoicesViewProps {
-  result: { items: InvoiceSummary[]; total: number };
+  result: InvoiceList;
   filter: InvoiceFilter;
   search?: string;
+  page: number;
   selectedId?: string;
   /** The selected invoice, shown beside the table. */
   aside: ReactNode;
 }
 
-export function InvoicesView({ result, filter, search, selectedId, aside }: InvoicesViewProps) {
+function PageLink({ page, href, label }: { page: number | null; href: (page: number) => string; label: string }) {
+  if (page === null) return <span className={cn(pageButton, "text-[#A9B6C6]")}>{label}</span>;
+  return (
+    <Link href={href(page)} scroll={false} className={cn(pageButton, "hover:bg-[#F4F6F9]")}>
+      {label}
+    </Link>
+  );
+}
+
+function listFooter(result: InvoiceList) {
+  const from = result.total ? (result.page - 1) * result.pageSize + 1 : 0;
+  const to = (result.page - 1) * result.pageSize + result.items.length;
+  const parts = [`Showing ${from}–${to} of ${result.total}`];
+  if (result.series) parts.push(`Series ${result.series.first}–${result.series.last}${result.series.noGaps ? " · no gaps" : " · has gaps"}`);
+  return parts.join(" · ");
+}
+
+export function InvoicesView({ result, filter, search, page, selectedId, aside }: InvoicesViewProps) {
+  const pageHref = (p: number) => billingHref("invoices", { filter: filter === "all" ? undefined : filter, q: search, page: p > 1 ? String(p) : undefined });
+  const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -174,9 +209,10 @@ export function InvoicesView({ result, filter, search, selectedId, aside }: Invo
               key={f}
               href={invoicesHref(f, search)}
               aria-current={filter === f ? "page" : undefined}
-              className={cn("inline-flex h-9 items-center rounded-full border px-3.5 text-[13px]", filter === f ? "border-[#1D5296] bg-[#1D5296] text-white" : "border-[#D5DCE5] bg-white text-[#46566B] hover:bg-[#F4F6F9]")}
+              className={cn("inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px]", filter === f ? "border-[#1D5296] bg-[#1D5296] text-white" : "border-[#D5DCE5] bg-white text-[#46566B] hover:bg-[#F4F6F9]")}
             >
               {FILTER_LABELS[f]}
+              <span className="opacity-70">{result.counts[f]}</span>
             </Link>
           ))}
         </nav>
@@ -186,7 +222,11 @@ export function InvoicesView({ result, filter, search, selectedId, aside }: Invo
       </div>
 
       <div className="flex flex-wrap items-start gap-4">
-      <section aria-label="Sales invoices" className="glass-card min-w-0 flex-[999_1_560px] overflow-hidden rounded-[26px]">
+      <section aria-label="Sales invoices" className="report-print glass-card min-w-0 flex-[999_1_560px] overflow-hidden rounded-[26px] print:rounded-none print:bg-white">
+        <header className="hidden items-center justify-between gap-4 border-b border-[#E3E7ED] px-3.5 pt-3 pb-3 print:flex">
+          <ClinicLogo className="print:w-[150px]!" />
+          <h2 className="text-lg font-semibold text-[#0E2A47]">Sales invoices · {FILTER_LABELS[filter]}</h2>
+        </header>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse">
             <thead>
@@ -201,32 +241,49 @@ export function InvoicesView({ result, filter, search, selectedId, aside }: Invo
               </tr>
             </thead>
             <tbody>
-              {result.items.map((i) => (
-                <tr key={i.id} className={i.id === selectedId ? "bg-[#EEF3FA]" : "hover:bg-[#F7F9FC]"}>
-                  <td className={td}>
-                    <Link href={`${invoicesHref(filter, search)}&inv=${i.id}`} scroll={false} aria-current={i.id === selectedId ? "true" : undefined} className="text-[#1D5296] tabular-nums underline underline-offset-3">
-                      {i.number}
-                    </Link>
-                  </td>
-                  <td className={td}>
-                    {i.patient.name} <span className="text-xs text-[#5E6B7E]">{i.patient.patientNo}</span>
-                  </td>
-                  <td className={cn(td, "text-[#46566B]")}>{i.payerName ?? "Self-pay"}</td>
-                  <td className={cn(td, "text-[#5E6B7E]")}>{formatOn(i.issuedAt)}</td>
-                  <td className={cn(td, "text-right tabular-nums")}>{peso(i.total)}</td>
-                  <td className={cn(td, "text-right tabular-nums", i.balance > 0 ? "text-[#A1301F]" : "text-[#5E6B7E]")}>{i.balance > 0 ? peso(i.balance) : "—"}</td>
-                  <td className={td}>
-                    <span className={cn(pillClass, STATUS_META[i.status].className)}>{statusLabel(i)}</span>
-                  </td>
-                </tr>
-              ))}
+              {result.items.map((i) => {
+                const status = listStatus(i);
+                return (
+                  <tr
+                    key={i.id}
+                    className={cn(
+                      "relative cursor-pointer has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-[#1D5296]",
+                      i.id === selectedId ? "bg-[#EEF3FA]" : "hover:bg-[#F7F9FC]",
+                    )}
+                  >
+                    <td className={td}>
+                      {/* The link's ::after covers the whole row, so any cell opens the invoice. */}
+                      <Link
+                        href={`${pageHref(page)}&inv=${i.id}`}
+                        scroll={false}
+                        aria-current={i.id === selectedId ? "true" : undefined}
+                        className="font-medium text-[#1D5296] tabular-nums outline-none after:absolute after:inset-0 after:content-['']"
+                      >
+                        {i.number}
+                      </Link>
+                    </td>
+                    <td className={td}>{i.patient.name}</td>
+                    <td className={cn(td, "text-[#46566B]")}>{payerLabel(i)}</td>
+                    <td className={cn(td, "text-[#46566B]")}>{formatOn(i.issuedAt)}</td>
+                    <td className={cn(td, "text-right tabular-nums")}>{peso(i.total)}</td>
+                    <td className={cn(td, "text-right tabular-nums", i.balance > 0 ? "text-[#A1301F]" : "text-[#5E6B7E]")}>{i.balance > 0 ? peso(i.balance) : "–"}</td>
+                    <td className={td}>
+                      <span className={cn(pillClass, status.className)}>{status.label}</span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
         {result.items.length === 0 ? <p className="px-3.5 py-8 text-center text-sm text-[#5E6B7E]">No invoices match.</p> : null}
-        <p className="px-3.5 py-3 text-xs text-[#5E6B7E]">
-          {result.total > result.items.length ? `Showing the latest ${result.items.length} of ${result.total}. Search to narrow it down.` : plural(result.total, "invoice")}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3">
+          <p className="text-xs text-[#5E6B7E]">{listFooter(result)}</p>
+          <div className="flex gap-2 print:hidden">
+            <PageLink page={page > 1 ? page - 1 : null} href={pageHref} label="Newer" />
+            <PageLink page={page < lastPage ? page + 1 : null} href={pageHref} label="Older" />
+          </div>
+        </div>
       </section>
       {aside}
       </div>

@@ -1,20 +1,24 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { ClinicLogo } from "@/components/shared/brand-logos";
+import { StaffAvatar } from "@/components/shared/staff-avatar";
+import { ProfilePhotoTrigger } from "@/features/auth/components/profile-photo-dialog";
 import { LogoutIconButton } from "@/features/auth/components/session-buttons";
 import { NotificationsButton } from "./notifications-button";
+import { PrintScreenButton } from "./print-screen-button";
+import { BILLING_ENABLED } from "@backend/config/features";
 
 interface TopBarProps {
   userName: string;
   roleLabel: string;
+  photo: string | null;
   /** Whether Mia (crwdForce) can draft replies; null hides the pill for people without crwdForce. */
   miaConnected: boolean | null;
 }
 
-export function TopBar({ userName, roleLabel, miaConnected }: TopBarProps) {
-  const initial = userName.replace(/^Dr\.?\s*/i, "").charAt(0).toUpperCase();
+export function TopBar({ userName, roleLabel, photo, miaConnected }: TopBarProps) {
   return (
-    <header className="flex items-center gap-2 text-[#0E2A47] sm:gap-3">
+    <header className="flex items-center gap-2 text-[#0E2A47] sm:gap-3 print:hidden">
       <Link
         href="/dashboard"
         aria-label="iSmile Dental Home dashboard"
@@ -32,13 +36,15 @@ export function TopBar({ userName, roleLabel, miaConnected }: TopBarProps) {
         <input
           id="topsearch"
           disabled
-          title="Search arrives with the Patients, Leads and Billing modules"
-          placeholder="Search patients, leads, invoices"
+          title={BILLING_ENABLED ? "Search arrives with the Patients, Leads and Billing modules" : "Search arrives with the Patients, Leads and Calendar modules"}
+          placeholder={BILLING_ENABLED ? "Search patients, leads, invoices" : "Search patients, leads, bookings"}
           className="size-full rounded-full bg-transparent pr-5 pl-12 text-[15px] placeholder:text-[#5E6B7E] focus:outline-none disabled:cursor-not-allowed"
         />
       </div>
 
       <div className="flex-1" />
+
+      <PrintScreenButton />
 
       <NotificationsButton />
 
@@ -50,11 +56,13 @@ export function TopBar({ userName, roleLabel, miaConnected }: TopBarProps) {
       )}
 
       <div className="glass-pill inline-flex h-11 shrink-0 items-center gap-2.5 rounded-full pr-1.5 pl-1 sm:h-[52px] sm:pr-2 sm:pl-1.5">
-        <span className="grid size-9 place-items-center rounded-full bg-[#DCEAFB] text-base font-medium sm:size-10">{initial}</span>
-        <span className="hidden flex-col leading-[1.15] sm:flex">
+        <ProfilePhotoTrigger name={userName} photo={photo} className="rounded-full focus-visible:outline-2 focus-visible:outline-[#1D5296]">
+          <StaffAvatar name={userName} photo={photo} className="size-9 sm:size-10" />
+        </ProfilePhotoTrigger>
+        <Link href="/profile" title="My profile" className="hidden flex-col rounded-lg leading-[1.15] hover:text-[#1D5296] sm:flex">
           <span className="text-[11px] text-[#5E6B7E]">{roleLabel}</span>
           <span className="max-w-[160px] truncate text-[15px] font-medium">{userName}</span>
-        </span>
+        </Link>
         <LogoutIconButton />
       </div>
     </header>

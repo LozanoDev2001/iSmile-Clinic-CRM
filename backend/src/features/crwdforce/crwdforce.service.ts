@@ -1,4 +1,5 @@
 import "server-only";
+import { BILLING_ENABLED } from "@backend/config/features";
 import {
   CLINIC_TIME_ZONE,
   clinicInstant,
@@ -7,10 +8,12 @@ import {
 } from "@backend/config/clinic";
 import { upcomingOpenSlots } from "@backend/features/appointments/appointments.service";
 import { catalogRepository } from "@backend/features/catalog/catalog.repository";
+import { offeredServices } from "@backend/features/catalog/catalog.service";
 import {
   getConversation,
   listConversations,
 } from "@backend/features/messaging/messaging.service";
+import { notifyNow } from "@backend/features/notifications/notifications.service";
 import { settingsRepository } from "@backend/features/settings/settings.repository";
 import { clinicProfileFrom } from "@backend/features/settings/settings.types";
 import { assertPermission, type AuthUser } from "@backend/lib/authorization";
@@ -123,15 +126,16 @@ async function clinicFacts(
   name: string,
   settings: unknown,
 ): Promise<ClinicFacts> {
-  const services = await catalogRepository.listActive(clinicId);
+  // Services come in the clinic's category order; prices and products are kept out while billing is off.
+  const [services, all] = await Promise.all([offeredServices(clinicId), BILLING_ENABLED ? catalogRepository.listActive(clinicId) : []]);
   const item = (s: (typeof services)[number]) => ({
     name: s.name,
-    price: s.price.toNumber(),
+    price: BILLING_ENABLED ? s.price.toNumber() : 0,
   });
   return {
     profile: clinicProfileFrom(name, settings),
-    services: services.filter((s) => s.kind === "service").map(item),
-    products: services.filter((s) => s.kind === "product").map(item),
+    services: services.map(item),
+    products: all.filter((s) => s.kind !== "service").map(item),
   };
 }
 
@@ -219,6 +223,8 @@ export async function draftReply(
       handover: output.handover,
     },
   });
+  // The person who asked sees the handover on screen; whoever the chat is assigned to is told.
+  if (output.handover) await notifyNow("mia.handover", { conversationId: conversation.id, assigneeId: conversation.assignee?.id ?? null }, { clinicId: user.clinicId, actorId: user.id });
   return toDraft(draft);
 }
 
@@ -296,14 +302,21 @@ export async function getMiaSetup(user: AuthUser): Promise<MiaSetup> {
     !!profile.phone &&
     !!profile.address &&
     profile.hours.some((h) => !h.closed);
+  const servicesSource: MiaSource = BILLING_ENABLED
+    ? {
+        title: "Services & price guide",
+        detail: `${items.length} active items Mia can quote, from Services & prices`,
+        ...(items.length === 0 || unpriced > 0
+          ? { status: "needs", statusLabel: "Needs prices" }
+          : { status: "ok", statusLabel: "Up to date" }),
+      }
+    : {
+        title: "Services guide",
+        detail: `${items.length} active services Mia can name, from Settings › Services`,
+        ...(items.length === 0 ? { status: "needs", statusLabel: "Needs services" } : { status: "ok", statusLabel: "Up to date" }),
+      };
   const sources: MiaSource[] = [
-    {
-      title: "Services & price guide",
-      detail: `${items.length} active items Mia can quote, from Services & prices`,
-      ...(items.length === 0 || unpriced > 0
-        ? { status: "needs", statusLabel: "Needs prices" }
-        : { status: "ok", statusLabel: "Up to date" }),
-    },
+    servicesSource,
     {
       title: "Dentists' schedules",
       detail: "Open times from the Calendar, next 3 clinic days",
@@ -319,7 +332,7 @@ export async function getMiaSetup(user: AuthUser): Promise<MiaSetup> {
     },
     {
       title: "Clinic notes",
-      detail: "Parking, payments, promos and anything else below",
+      detail: BILLING_ENABLED ? "Parking, payments, promos and anything else below" : "Parking, promos and anything else below",
       ...(mia.knowledge
         ? { status: "ok", statusLabel: "Up to date" }
         : { status: "needs", statusLabel: "Empty" }),
@@ -330,12 +343,16 @@ export async function getMiaSetup(user: AuthUser): Promise<MiaSetup> {
       status: "live",
       statusLabel: "Live sync",
     },
-    {
-      title: "HMO & insurance partners",
-      detail: "Accepted cards and coverage rules",
-      status: "soon",
-      statusLabel: "Soon",
-    },
+    ...(BILLING_ENABLED
+      ? [
+          {
+            title: "HMO & insurance partners",
+            detail: "Accepted cards and coverage rules",
+            status: "soon",
+            statusLabel: "Soon",
+          } satisfies MiaSource,
+        ]
+      : []),
   ];
   return { settings: mia, sources, hours: profile.hours };
 }

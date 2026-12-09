@@ -16,7 +16,7 @@ import { ExpensePanel } from "./expense-panel";
 const REPORTS: { id: BillingReportId; group: string; title: string; desc: string }[] = [
   { id: "collections", group: "Collections", title: "Collections by method", desc: "Money received in the month by payment method, plus HMO payments." },
   { id: "aging", group: "Collections", title: "Unpaid balances by age", desc: "Patient balances and HMO claims by how long they have been open." },
-  { id: "revenue", group: "Revenue", title: "Revenue by dentist and service", desc: "What each dentist and treatment billed, after discounts, before VAT." },
+  { id: "revenue", group: "Revenue", title: "Revenue by dentist and service", desc: "What each dentist and treatment billed, after discounts, without VAT." },
   { id: "pnl", group: "Accounting", title: "Profit and loss", desc: "Revenue less the expenses entered for the month." },
 ];
 
@@ -213,7 +213,7 @@ function ReportBody({ report: r }: { report: BillingReport }) {
           <Block title="By dentist" note="The dentist on the appointment the invoice was issued for. Invoices issued without an appointment show as no dentist on file.">
             {revenueTable(r.byDentist, "Dentist", "Invoices", r.total)}
           </Block>
-          <Block title="By service" note="Price-list amount less senior citizen and PWD discounts, before VAT. Cancelled invoices are left out.">
+          <Block title="By service" note="Price-list amount less senior citizen and PWD discounts, without VAT. Cancelled invoices are left out.">
             {revenueTable(r.byService, "Service or item", "Units", r.total)}
           </Block>
         </>

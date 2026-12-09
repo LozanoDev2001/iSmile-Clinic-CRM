@@ -1,17 +1,13 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { clinicToday } from "@/config/clinic";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@backend/lib/api/response";
-import { addBankAccountAction, addDepositAction, matchDepositAction, unmatchDepositAction } from "@backend/features/billing/bank/bank.controller";
-import type { BankAccountRow } from "@backend/features/billing/bank/bank.types";
+import { matchDepositAction, unmatchDepositAction } from "@backend/features/billing/bank/bank.controller";
 
 const field = "h-10 min-w-0 rounded-full border border-[#D5DCE5] bg-white px-4 text-sm outline-none placeholder:text-[#8A97A8] focus-visible:border-[#1D5296] focus-visible:ring-3 focus-visible:ring-[#1D5296]/15";
-const label = "flex min-w-0 flex-col gap-1.5 text-[13px] text-[#46566B]";
-const primary = "h-10 rounded-full bg-[#1D5296] px-4 text-[13px] text-white disabled:opacity-60";
 const secondary = "h-9 rounded-full border border-[#D5DCE5] bg-white px-3.5 text-[13px] text-[#0E2A47] hover:bg-[#F4F6F9] disabled:opacity-60";
 
 /** Runs a server action, then toasts and refreshes; returns the first error so the form can show it. */
@@ -33,94 +29,6 @@ function useAction() {
     });
   };
   return { pending, error, run };
-}
-
-function FormError({ error }: { error: string }) {
-  return error ? (
-    <p role="alert" className="rounded-xl bg-[#FDECEA] px-3 py-2 text-[13px] text-[#A1301F]">
-      {error}
-    </p>
-  ) : null;
-}
-
-export function AddAccountForm() {
-  const { pending, error, run } = useAction();
-  const [name, setName] = useState("");
-  const [lastFour, setLastFour] = useState("");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    run(() => addBankAccountAction({ label: name, lastFour }), () => {
-      setName("");
-      setLastFour("");
-    });
-  };
-  return (
-    <form onSubmit={submit} aria-label="Add a bank or e-wallet account" className="flex flex-col gap-2.5 border-t border-[#EDF0F4] pt-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_92px] gap-2">
-        <label className={label}>
-          Bank or e-wallet
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="e.g. BDO Savings, GCash" className={field} />
-        </label>
-        <label className={label}>
-          Last 4
-          <input value={lastFour} onChange={(e) => setLastFour(e.target.value.replace(/\D/g, ""))} inputMode="numeric" maxLength={4} placeholder="1234" className={field} />
-        </label>
-      </div>
-      <FormError error={error} />
-      <button type="submit" disabled={pending} className={cn(secondary, "self-start")}>
-        {pending ? "Adding…" : "Add account"}
-      </button>
-    </form>
-  );
-}
-
-export function AddDepositForm({ accounts }: { accounts: BankAccountRow[] }) {
-  const { pending, error, run } = useAction();
-  const today = clinicToday();
-  const [bankAccountId, setAccount] = useState(accounts[0]?.id ?? "");
-  const [postedOn, setPostedOn] = useState(today);
-  const [amount, setAmount] = useState("");
-  const [reference, setReference] = useState("");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    run(() => addDepositAction({ bankAccountId, postedOn, amount, reference }), () => {
-      setAmount("");
-      setReference("");
-    });
-  };
-  return (
-    <form onSubmit={submit} aria-label="Add a bank deposit" className="flex flex-col gap-2.5 px-5 pb-4">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1.2fr)_150px_130px_minmax(0,1fr)_auto] sm:items-end">
-        <label className={label}>
-          Account
-          <select value={bankAccountId} onChange={(e) => setAccount(e.target.value)} className={field}>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-                {a.lastFour ? ` ··${a.lastFour}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Date in bank
-          <input type="date" value={postedOn} max={today} onChange={(e) => setPostedOn(e.target.value)} className={field} />
-        </label>
-        <label className={label}>
-          Amount
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" className={field} />
-        </label>
-        <label className={label}>
-          Reference
-          <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} placeholder="From the bank statement" className={field} />
-        </label>
-        <button type="submit" disabled={pending} className={primary}>
-          {pending ? "Adding…" : "Add deposit"}
-        </button>
-      </div>
-      <FormError error={error} />
-    </form>
-  );
 }
 
 export interface PaymentOption {

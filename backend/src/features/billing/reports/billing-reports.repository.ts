@@ -38,7 +38,7 @@ export const billingReportsRepository = {
       where: { clinicId, status: { not: "void" }, issuedAt: { gte: from, lt: to } },
       select: {
         appointment: { select: { dentist: { select: { fullName: true } } } },
-        invoiceItems: { select: { description: true, qty: true, lineTotal: true, discount: true } },
+        invoiceItems: { select: { description: true, qty: true, lineTotal: true, discount: true, taxType: true } },
       },
     });
   },

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X } from "lucide-react";
+import { CalendarClock, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { selectClass } from "@/components/forms/styles";
 import type { InvoiceSummary } from "@backend/features/billing/billing.types";
@@ -15,6 +15,18 @@ import { formatDue } from "./format";
 
 const MONTH_OPTIONS = Array.from({ length: MAX_INSTALLMENTS - MIN_INSTALLMENTS + 1 }, (_, i) => MIN_INSTALLMENTS + i);
 const DEFAULT_MONTHS = 6;
+const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-[#1D5296]/35 focus-visible:ring-offset-1";
+const fieldLabel = "flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-[#46566B]";
+
+function Stat({ label, value, note, strong }: { label: string; value: string; note?: string; strong?: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 bg-white px-4 py-3">
+      <dt className="text-xs text-[#5E6B7E]">{label}</dt>
+      <dd className={strong ? "text-lg font-semibold text-[#1D5296] tabular-nums" : "text-[15px] font-medium tabular-nums"}>{value}</dd>
+      {note ? <dd className="truncate text-xs text-[#5E6B7E]">{note}</dd> : null}
+    </div>
+  );
+}
 
 /** Splits an unpaid invoice's balance into monthly installments. */
 export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; today: string }) {
@@ -31,7 +43,11 @@ export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; t
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 items-center gap-2 self-start rounded-full border border-[#D5DCE5] bg-white px-4 text-sm hover:bg-[#F4F6F9]">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`ml-auto inline-flex h-10 items-center gap-2 rounded-full bg-[#1D5296] px-4 text-sm font-medium text-white transition-[filter] hover:brightness-110 ${focusRing}`}
+      >
         <Plus className="size-4" aria-hidden />
         New payment plan
       </button>
@@ -56,10 +72,20 @@ export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; t
   };
 
   return (
-    <section aria-label="New payment plan" className="glass-card flex flex-col gap-4 rounded-[26px] px-[22px] py-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-normal">New payment plan</h2>
-        <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-[#F4F6F9]">
+    <section aria-labelledby="new-plan-title" className="glass-card flex basis-full flex-col gap-5 rounded-[26px] px-6 py-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#E4EEFB] text-[#1D5296]">
+            <CalendarClock className="size-5" aria-hidden />
+          </span>
+          <div className="flex flex-col gap-0.5">
+            <h2 id="new-plan-title" className="text-xl font-normal">
+              New payment plan
+            </h2>
+            <p className="text-[13px] text-[#5E6B7E]">Split an unpaid invoice&apos;s balance into monthly payments.</p>
+          </div>
+        </div>
+        <button type="button" onClick={() => setOpen(false)} aria-label="Close" className={`grid size-10 shrink-0 place-items-center rounded-full hover:bg-[#F4F6F9] ${focusRing}`}>
           <X className="size-4" aria-hidden />
         </button>
       </div>
@@ -67,8 +93,8 @@ export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; t
         <p className="text-sm text-[#5E6B7E]">No unpaid invoices without a plan. Issue an invoice first, or finish an existing plan.</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_150px_190px]">
-            <label className="flex flex-col gap-1.5 text-sm text-[#46566B]">
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_160px_200px]">
+            <label className={fieldLabel}>
               Unpaid invoice
               <select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} className={selectClass}>
                 <option value="">Choose…</option>
@@ -79,7 +105,7 @@ export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; t
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1.5 text-sm text-[#46566B]">
+            <label className={fieldLabel}>
               Months
               <select value={months} onChange={(e) => setMonths(Number(e.target.value))} className={selectClass}>
                 {MONTH_OPTIONS.map((m) => (
@@ -89,26 +115,39 @@ export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; t
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1.5 text-sm text-[#46566B]">
+            <label className={fieldLabel}>
               First payment due
               <input type="date" value={firstDueOn} min={today} onChange={(e) => e.target.value && setFirstDueOn(e.target.value)} className={selectClass} />
             </label>
           </div>
-          {invoice ? (
-            <p className="rounded-2xl bg-[#F4F6F9] px-4 py-3 text-sm text-[#46566B]">
-              {split
-                ? `${months} monthly payments of ${peso(split[0])}${split[months - 1] !== split[0] ? ` (last one ${peso(split[months - 1])})` : ""} · ${formatDue(firstDueOn)} to ${formatDue(addMonths(firstDueOn, months - 1))} · total ${peso(invoice.balance)}`
-                : "The balance is too small to split into that many payments."}
-            </p>
+          {invoice && split ? (
+            <dl aria-label="Plan preview" aria-live="polite" className="grid gap-px overflow-hidden rounded-2xl bg-[#E3E7ED] sm:grid-cols-4">
+              <Stat label="Monthly payment" value={peso(split[0])} note={split[months - 1] !== split[0] ? `Last one ${peso(split[months - 1])}` : undefined} strong />
+              <Stat label="Payments" value={`${months}`} note="0% interest" />
+              <Stat label="Schedule" value={`${formatDue(firstDueOn)} to ${formatDue(addMonths(firstDueOn, months - 1))}`} />
+              <Stat label="Total" value={peso(invoice.balance)} note={`${invoice.number} · ${invoice.patient.name}`} />
+            </dl>
           ) : null}
+          {invoice && !split ? <p className="rounded-2xl bg-[#FFF4DE] px-4 py-3 text-sm text-[#6B4400]">The balance is too small to split into that many payments.</p> : null}
+          {!invoice ? <p className="rounded-2xl border border-dashed border-[#D5DCE5] px-4 py-3 text-[13px] text-[#5E6B7E]">Choose an invoice to preview the monthly payments.</p> : null}
           {error ? (
             <p role="alert" className="rounded-xl bg-[#FDECEA] px-3 py-2 text-sm text-[#A1301F]">
               {error}
             </p>
           ) : null}
-          <button type="button" disabled={pending || !split} onClick={save} className="h-11 self-start rounded-full bg-[#F39A1E] px-5 text-sm font-medium text-[#0E2A47] hover:brightness-105 disabled:opacity-60">
-            {pending ? "Creating…" : "Create payment plan"}
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#EDF0F4] pt-4">
+            <button type="button" onClick={() => setOpen(false)} className={`h-11 rounded-full border border-[#D5DCE5] bg-white px-5 text-sm hover:bg-[#F4F6F9] ${focusRing}`}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={pending || !split}
+              onClick={save}
+              className={`fill-orange h-11 rounded-full px-6 text-sm font-medium text-[#0E2A47] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+            >
+              {pending ? "Creating…" : "Create payment plan"}
+            </button>
+          </div>
         </>
       )}
     </section>

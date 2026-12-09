@@ -48,7 +48,16 @@ function secretMatches(secret: string, storedHash: string): boolean {
 export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   const session = await auth();
   if (!session?.sessionId || !session.sessionSecret) return null;
+  return userForSession(session.sessionId, session.sessionSecret);
+});
 
+/**
+ * Validates a session against the database and returns its user with current access, or null.
+ * Long-lived connections (the notification stream) call this again on a timer, so sign-out,
+ * revocation, deactivation and access changes reach them without a new request.
+ */
+export async function userForSession(sessionId: string, sessionSecret: string): Promise<AuthUser | null> {
+  const session = { sessionId, sessionSecret };
   const row = await authRepository.findSession(session.sessionId);
   if (!row) return null;
 
@@ -78,12 +87,12 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
     name: user.fullName,
     role,
     clinicId: user.clinicId,
-    permissions: permissionsFor(access),
+    permissions: permissionsFor(access, role),
     access,
     idleSignOut: signInRulesFrom(user.clinic.settings).idleSignOut,
     sessionId: session.sessionId,
   };
-});
+}
 
 // ─── Pure checks (unit-tested; no I/O) ───────────────────────────────────────
 

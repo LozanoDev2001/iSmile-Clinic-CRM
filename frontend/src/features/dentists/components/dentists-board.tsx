@@ -1,188 +1,165 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, CalendarPlus } from "lucide-react";
 import { Avatar } from "@/components/shared/avatar";
-import { InfoCard, StatTile } from "@/components/shared/info-card";
-import { Pill } from "@/components/shared/pill";
 import { cn } from "@/lib/utils";
-import { STATUS_META, formatLongDate, formatMinutes, formatShortDate } from "@/features/appointments/calendar-state";
-import { addDays, clinicMinutesOf, clinicToday } from "@backend/config/clinic";
-import type { DentistDetail, DentistSummary, DentistsBoard as Board } from "@backend/features/dentists/dentists.types";
+import { formatShortDate } from "@/features/appointments/calendar-state";
+import type { DentistDetail, DentistsBoard as Board } from "@backend/features/dentists/dentists.types";
+import { DentistDirectory } from "./dentist-directory";
+import { OverviewPanel, PatientsPanel, ProfilePanel, SchedulePanel, ServicesPanel, type PanelProps } from "./dentist-panels";
+import {
+  DENTIST_TABS,
+  TAB_LABELS,
+  boardHref,
+  cardClass,
+  focusRing,
+  outlineButtonClass,
+  plural,
+  primaryButtonClass,
+  type BoardLocation,
+  type DentistTab,
+} from "./dentists-ui";
 
-const navButton = "grid size-9 place-items-center rounded-full border border-[#D5DCE5] bg-white hover:bg-[#F4F6F9]";
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const PANELS: Record<DentistTab, (props: PanelProps) => ReactNode> = {
+  overview: OverviewPanel,
+  schedule: SchedulePanel,
+  profile: ProfilePanel,
+  services: ServicesPanel,
+  patients: PatientsPanel,
+};
 
-function boardHref(dentist: string | undefined, date: string) {
-  const params = new URLSearchParams();
-  if (dentist) params.set("dentist", dentist);
-  if (date !== clinicToday()) params.set("date", date);
-  const qs = params.toString();
-  return qs ? `/dentists?${qs}` : "/dentists";
-}
-
-function DentistList({ dentists, selectedId, date }: { dentists: DentistSummary[]; selectedId?: string; date: string }) {
+function Availability({ dentist: d }: { dentist: DentistDetail }) {
+  const takes = d.profile?.takesAppointments;
+  const label = d.profile ? (takes ? "Accepting appointments" : "Not taking appointments") : "Clinical profile not set up";
   return (
-    <section aria-label="Dentist list" className="glass-card flex min-w-0 flex-col gap-3 rounded-[24px] p-4">
-      <ul className="-mx-1 flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto px-1">
-        {dentists.map((d) => {
-          const selected = d.id === selectedId;
-          return (
-            <li key={d.id}>
-              <Link
-                href={boardHref(d.id, date)}
-                aria-current={selected ? "page" : undefined}
-                className={cn("flex items-center gap-3 rounded-[18px] border p-2.5", selected ? "border-[#BCD3F2] bg-[#E4EEFB]" : "border-transparent hover:bg-[#F4F6F9]")}
-              >
-                <Avatar name={d.name} letters={2} />
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-[15px]">{d.name}</span>
-                  <span className="truncate text-xs text-[#5E6B7E]">
-                    {[plural(d.appointmentCount, "appointment"), d.patientCount !== null ? plural(d.patientCount, "patient") : null].filter(Boolean).join(" · ")}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <span className="inline-flex items-center gap-2 text-sm font-medium">
+      <span className={cn("size-2.5 rounded-full", takes ? "bg-[#1E9E62]" : "bg-[#C3CCD8]")} aria-hidden />
+      {label}
+    </span>
   );
 }
 
-function Schedule({ dentist: d, date }: { dentist: DentistDetail; date: string }) {
-  const today = clinicToday();
+function ProfileHeader({ dentist: d, location, bookHref }: PanelProps) {
+  const subtitle = [d.designation ?? "Designation not set", d.profile?.recognisedSpecialty].filter(Boolean).join(" · ");
   return (
-    <InfoCard
-      title={`Schedule · ${formatLongDate(date)}`}
-      aside={
-        <nav aria-label="Pick a day" className="flex items-center gap-1.5">
-          <Link href={boardHref(d.id, addDays(date, -1))} aria-label="Previous day" className={navButton}>
-            <ChevronLeft className="size-4" aria-hidden />
-          </Link>
-          <Link
-            href={boardHref(d.id, today)}
-            aria-current={date === today ? "date" : undefined}
-            className={cn("inline-flex h-9 items-center rounded-full border px-3.5 text-[13px]", date === today ? "border-[#0E2A47] bg-[#0E2A47] text-white" : "border-[#D5DCE5] bg-white hover:bg-[#F4F6F9]")}
-          >
-            Today
-          </Link>
-          <Link href={boardHref(d.id, addDays(date, 1))} aria-label="Next day" className={navButton}>
-            <ChevronRight className="size-4" aria-hidden />
-          </Link>
-        </nav>
-      }
-    >
-      {d.appointments.length ? (
-        <ul className="flex flex-col divide-y divide-[#EDF0F4]">
-          {d.appointments.map((a) => (
-            <li key={a.id}>
-              <Link href={`/calendar?date=${date}&appt=${a.id}`} className="grid items-center gap-1 rounded-xl px-1 py-3 hover:bg-[#F4F6F9] sm:grid-cols-[150px_minmax(0,1fr)_120px]">
-                <span className="text-sm text-[#5E6B7E] tabular-nums">
-                  {formatMinutes(clinicMinutesOf(a.startsAt))} – {formatMinutes(clinicMinutesOf(a.endsAt))}
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className={cn("truncate text-[15px]", a.status === "no_show" && "line-through")}>{a.patient.name}</span>
-                  <span className="truncate text-xs text-[#5E6B7E]">{[a.patient.patientNo, a.service?.name ?? "Service not set"].join(" · ")}</span>
-                </span>
-                <span className="flex items-center gap-1.5 text-xs text-[#46566B]">
-                  <span className={cn("size-2 rounded-full", STATUS_META[a.status].dot)} aria-hidden />
-                  {STATUS_META[a.status].label}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-[#5E6B7E]">No appointments on {formatShortDate(date)}. Free all day.</p>
-      )}
-    </InfoCard>
-  );
-}
-
-function DentistFile({ dentist: d, date, canBook }: { dentist: DentistDetail; date: string; canBook: boolean }) {
-  const active = d.appointments.filter((a) => a.status !== "no_show");
-  const done = active.filter((a) => a.status === "completed").length;
-  const noShows = d.appointments.length - active.length;
-  const first = active[0];
-  const last = active[active.length - 1];
-
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <section aria-label="Dentist summary" className="glass-card flex flex-wrap items-center gap-4 rounded-[24px] p-5">
-        <Avatar name={d.name} letters={2} className="size-14 text-lg" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h2 className="text-2xl">{d.name}</h2>
-          <div className="flex flex-wrap gap-1.5">
-            <Pill tone="muted">Dentist</Pill>
-            <Pill tone={active.length ? "amber" : "green"}>{active.length ? `${plural(active.length, "appointment")} on ${formatShortDate(date)}` : `Free on ${formatShortDate(date)}`}</Pill>
-          </div>
-        </div>
-        <Link href={`/calendar?date=${date}`} className="inline-flex h-10 items-center gap-2 rounded-full border border-[#D5DCE5] bg-white px-4 text-sm hover:bg-[#F4F6F9]">
+    <section aria-label="Dentist summary" className={cn(cardClass, "flex flex-wrap items-center gap-x-6 gap-y-5 p-6")}>
+      <Avatar name={d.name} letters={2} className="size-16 text-xl" />
+      <div className="flex min-w-[200px] flex-1 flex-col gap-1.5">
+        <h2 className="text-[26px] leading-tight font-semibold">{d.name}</h2>
+        <p className="text-[15px] text-[#64748B]">{subtitle}</p>
+        <Availability dentist={d} />
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Link href={`/calendar?date=${location.date}`} className={outlineButtonClass}>
           <CalendarDays className="size-4" aria-hidden />
           Open calendar
         </Link>
-        {canBook ? (
-          <Link href={`/calendar?date=${date}&form=new`} className="fill-orange inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-[#0E2A47] hover:brightness-105">
+        {bookHref ? (
+          <Link href={bookHref} className={primaryButtonClass}>
             <CalendarPlus className="size-4" aria-hidden />
             Book visit
           </Link>
         ) : null}
-      </section>
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile highlight label="Appointments" value={String(active.length)} note={noShows ? `${plural(noShows, "no-show")} not counted` : formatShortDate(date)} />
-        <StatTile label="Completed" value={String(done)} note={active.length ? `${active.length - done} still to go` : "Nothing booked"} />
-        <StatTile label="Working window" value={first ? `${formatMinutes(clinicMinutesOf(first.startsAt))} – ${formatMinutes(clinicMinutesOf(last.endsAt))}` : "—"} note={first ? "First to last appointment" : "No appointments"} />
-        <StatTile label="Assigned patients" value={d.patientCount !== null ? String(d.patientCount) : "—"} note={d.patientCount !== null ? "Attending dentist on file" : "Needs patient access"} />
       </div>
+    </section>
+  );
+}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start">
-        <Schedule dentist={d} date={date} />
-        {d.patients ? (
-          <InfoCard title="Assigned patients" aside={<span className="text-xs text-[#5E6B7E]">{d.patientCount}</span>}>
-            {d.patients.length ? (
-              <ul className="-mx-1 flex max-h-[420px] flex-col gap-0.5 overflow-y-auto px-1">
-                {d.patients.map((p) => (
-                  <li key={p.id}>
-                    <Link href={`/patients/${p.id}`} className="flex items-center gap-2.5 rounded-xl p-1.5 hover:bg-[#F4F6F9]">
-                      <Avatar name={p.name} letters={2} className="size-8 text-xs" />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm">{p.name}</span>
-                        <span className="text-xs text-[#5E6B7E]">{p.patientNo}</span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-[#5E6B7E]">No patients assigned yet. Set the attending dentist in a patient&apos;s details.</p>
+function MetricCard({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className={cn(cardClass, "flex min-w-0 flex-col gap-2 p-6")}>
+      <span className="text-[13px] font-medium text-[#64748B]">{label}</span>
+      <span className="text-[32px] leading-none font-semibold tabular-nums">{value}</span>
+      <span className="truncate text-[13px] text-[#64748B]">{note}</span>
+    </div>
+  );
+}
+
+function Metrics({ dentist: d, date }: { dentist: DentistDetail; date: string }) {
+  const active = d.appointments.filter((a) => a.status !== "no_show");
+  const done = active.filter((a) => a.status === "completed").length;
+  const noShows = d.appointments.length - active.length;
+  return (
+    <div className="grid gap-5 sm:grid-cols-3">
+      <MetricCard label="Appointments" value={String(active.length)} note={noShows ? `${plural(noShows, "no-show")} not counted` : `On ${formatShortDate(date)}`} />
+      <MetricCard label="Completed" value={String(done)} note={active.length ? `${active.length - done} still to go` : "Nothing booked"} />
+      <MetricCard
+        label="Patients"
+        value={d.patientCount !== null ? String(d.patientCount) : "—"}
+        note={d.primaryPatientCount !== null ? `${d.primaryPatientCount} as primary attending dentist` : "Needs patient access"}
+      />
+    </div>
+  );
+}
+
+function Tabs({ tabs, location }: { tabs: DentistTab[]; location: BoardLocation }) {
+  return (
+    <nav aria-label="Dentist sections" className="flex gap-2 overflow-x-auto border-b border-[#E1E7EF]">
+      {tabs.map((tab) => {
+        const active = tab === location.tab;
+        return (
+          <Link
+            key={tab}
+            href={boardHref({ ...location, tab })}
+            scroll={false}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "-mb-px inline-flex h-12 shrink-0 items-center rounded-t-lg border-b-2 px-4 text-[15px] font-medium transition-colors duration-150 motion-reduce:transition-none",
+              focusRing,
+              active ? "border-[#205B99] text-[#205B99]" : "border-transparent text-[#64748B] hover:text-[#17334E]",
             )}
-            {d.patientCount !== null && d.patientCount > d.patients.length ? <p className="text-xs text-[#5E6B7E]">Showing the newest {d.patients.length}.</p> : null}
-          </InfoCard>
-        ) : null}
+          >
+            {TAB_LABELS[tab]}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function DentistWorkspace({ dentist: d, location, canBook }: { dentist: DentistDetail; location: BoardLocation; canBook: boolean }) {
+  const tabs = DENTIST_TABS.filter((t) => t !== "patients" || d.patients !== null);
+  const current = { ...location, tab: tabs.includes(location.tab) ? location.tab : "overview" } satisfies BoardLocation;
+  const bookHref = canBook ? `/calendar?date=${location.date}&form=new&dentist=${d.id}` : null;
+  const Panel = PANELS[current.tab];
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <ProfileHeader dentist={d} location={current} bookHref={bookHref} />
+      <Metrics dentist={d} date={location.date} />
+      <div className="flex min-w-0 flex-col gap-6">
+        <Tabs tabs={tabs} location={current} />
+        <Panel dentist={d} location={current} bookHref={bookHref} />
       </div>
     </div>
   );
 }
 
-export function DentistsBoard({ board, canBook }: { board: Board; canBook: boolean }) {
-  const busy = board.dentists.filter((d) => d.appointmentCount > 0).length;
+export function DentistsBoard({ board, tab, canBook }: { board: Board; tab: DentistTab; canBook: boolean }) {
+  const location: BoardLocation = { dentist: board.selected?.id, date: board.date, tab };
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-[28px] leading-tight font-normal tracking-[-0.01em] sm:text-[34px]">Dentists</h1>
-        <p className="text-[13px] text-[#5E6B7E]">
-          {plural(board.dentists.length, "dentist")} · schedules and assigned patients · {busy} with appointments on {formatShortDate(board.date)}
-        </p>
-      </div>
+    <div className="flex flex-col gap-8 text-[#17334E]">
+      <header className="flex flex-col gap-2">
+        <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.01em]">Dentists</h1>
+        <p className="text-[15px] text-[#64748B]">Manage your dental team, appointments, services and patients.</p>
+      </header>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:items-start">
-        <DentistList dentists={board.dentists} selectedId={board.selected?.id} date={board.date} />
-        {board.selected ? (
-          <DentistFile dentist={board.selected} date={board.date} canBook={canBook} />
-        ) : (
-          <section className="glass-card rounded-[24px] p-10 text-center text-sm text-[#5E6B7E]">No active dentists yet. Add one in Settings → Team & roles.</section>
-        )}
-      </div>
+      {board.selected ? (
+        <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)] lg:items-start 2xl:grid-cols-[312px_minmax(0,1fr)]">
+          <DentistDirectory dentists={board.dentists} location={location} />
+          <DentistWorkspace dentist={board.selected} location={location} canBook={canBook} />
+        </div>
+      ) : (
+        <section className={cn(cardClass, "flex flex-col items-center gap-2 px-6 py-16 text-center")}>
+          <p className="text-base font-semibold">No active dentists yet</p>
+          <p className="text-sm text-[#64748B]">
+            Add one in{" "}
+            <Link href="/settings/team" className={cn("text-[#205B99] underline underline-offset-4", focusRing)}>
+              Settings → Team &amp; roles
+            </Link>
+            .
+          </p>
+        </section>
+      )}
     </div>
   );
 }

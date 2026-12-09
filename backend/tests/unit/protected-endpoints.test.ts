@@ -63,6 +63,7 @@ describe("protected API routes", () => {
     mocks.currentUser = makeUser("FRONT_DESK", {
       permissions: permissionsFor(
         effectiveAccess("FRONT_DESK", grantsFromAccess(roleTemplate("FRONT_DESK")), [{ grant: "patients:view", decision: "deny" }]),
+        "FRONT_DESK",
       ),
     });
     const res = await listPatientsHandler(get("/api/patients"), ctx({}));
@@ -152,6 +153,22 @@ describe("protected Server Actions", () => {
     mocks.currentUser = makeUser("DENTIST");
     const profile = await authActions.updateProfileAction({ name: "" });
     expect(profile).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", fields: { name: expect.any(Array) } } });
+  });
+
+  it.each([
+    ["a non-image data URL", "data:text/html;base64,PHNjcmlwdD4="],
+    ["a remote URL", "https://example.test/me.jpg"],
+    ["an oversized photo", `data:image/jpeg;base64,${"A".repeat(200_001)}`],
+  ])("reject %s as a profile photo", async (_label, photo) => {
+    mocks.currentUser = makeUser("DENTIST");
+    const result = await authActions.updateProfilePhotoAction({ photo });
+    expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", fields: { photo: expect.any(Array) } } });
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("refuse a profile photo change without a session", async () => {
+    const result = await authActions.updateProfilePhotoAction({ photo: null });
+    expect(result).toMatchObject({ success: false, error: { code: "UNAUTHENTICATED" } });
   });
 });
 

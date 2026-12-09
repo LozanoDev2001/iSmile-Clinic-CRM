@@ -40,3 +40,14 @@ export const changePasswordSchema = z
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2, "Name is too short").max(120, "Name is too long"),
 });
+
+/** Photos are resized to a small JPEG in the browser; the cap stops oversized payloads reaching the database. */
+export const PROFILE_PHOTO_MAX_CHARS = 200_000;
+
+export const profilePhotoSchema = z.object({
+  photo: z
+    .string()
+    .max(PROFILE_PHOTO_MAX_CHARS, "That photo is too large. Choose a smaller one.")
+    .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/, "Choose a JPEG, PNG or WebP photo.")
+    .nullable(),
+});
