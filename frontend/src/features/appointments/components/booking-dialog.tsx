@@ -15,6 +15,7 @@ import { PatientPicker, type PatientChoice } from "@/features/patients/component
 import { SOURCE_LABELS, calendarHref, formatMinutes, formatMonth, formatShortDate, type CalendarState } from "../calendar-state";
 import { minutesOf } from "./appointment-card";
 import { BILLING_ENABLED } from "@backend/config/features";
+import { callAction } from "@/lib/call-action";
 
 const DEFAULT_DURATION = 30;
 const DURATION_STEP = 5;
@@ -269,14 +270,14 @@ export function BookingDialog({ state, options, appointment, patient: initialPat
     };
     startSaving(async () => {
       const result = moving
-        ? await rescheduleAppointmentAction(appointment.id, slotInput)
-        : await bookAppointmentAction({
+        ? await callAction(() => rescheduleAppointmentAction(appointment.id, slotInput))
+        : await callAction(() => bookAppointmentAction({
             ...slotInput,
             patientId: patient.id,
             serviceIds,
             bookingSource: source,
             notes: null,
-          });
+          }));
       if (!result.success) {
         setError(result.error.message);
         return;

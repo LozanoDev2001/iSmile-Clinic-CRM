@@ -5,6 +5,7 @@ import { Check, Loader2, Plus, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TreatmentCategoryTab, TreatmentPage, TreatmentSearchInput } from "@backend/features/catalog/catalog.types";
 import type { ActionResult } from "@backend/lib/api/response";
+import { callAction } from "@/lib/call-action";
 
 const SEARCH_DELAY_MS = 300;
 const ALL = "all";
@@ -63,7 +64,7 @@ export function TreatmentSelector({ value, categories, search: searchAction, max
     const request = ++latest.current;
     setLoading(true);
     setLoadError(false);
-    const result = await searchAction({ q: search, category, page });
+    const result = await callAction(() => searchAction({ q: search, category, page }));
     // A newer search or tab has started since; its result wins.
     if (request !== latest.current) return;
     setLoading(false);

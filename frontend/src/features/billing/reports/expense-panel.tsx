@@ -10,6 +10,7 @@ import { addExpenseAction, deleteExpenseAction } from "@backend/features/billing
 import { EXPENSE_CATEGORIES } from "@backend/features/billing/reports/billing-reports.schema";
 import type { Expense, ExpenseCategory } from "@backend/features/billing/reports/billing-reports.types";
 import { formatOn, peso } from "../format";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const label = "flex flex-col gap-1.5 text-sm text-[#46566B]";
 
@@ -27,9 +28,9 @@ export function ExpensePanel({ entries, canEdit }: { entries: Expense[]; canEdit
     setError("");
     if (!category) return setError("Choose a category.");
     startTransition(async () => {
-      const result = await addExpenseAction({ category, amount, incurredOn, description });
+      const result = await callAction(() => addExpenseAction({ category, amount, incurredOn, description }));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.message ?? "Expense recorded.");
@@ -41,7 +42,7 @@ export function ExpensePanel({ entries, canEdit }: { entries: Expense[]; canEdit
 
   const remove = (id: string) =>
     startTransition(async () => {
-      const result = await deleteExpenseAction(id);
+      const result = await callAction(() => deleteExpenseAction(id));
       if (!result.success) return void toast.error(result.error.message);
       toast.success(result.message ?? "Expense removed.");
       router.refresh();

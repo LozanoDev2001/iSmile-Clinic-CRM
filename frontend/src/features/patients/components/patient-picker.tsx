@@ -43,10 +43,13 @@ export function PatientPicker({ value, onChange, inputId, shape = "pill", placeh
       try {
         const res = await fetch(`/api/patients?pageSize=${SEARCH_LIMIT}${q ? `&search=${encodeURIComponent(q)}` : ""}`, { signal: controller.signal });
         const body = (await res.json()) as { success: boolean; data?: PatientListResult };
-        setResults(body.success && body.data ? body.data.items.map((p) => ({ id: p.id, name: p.fullName, patientNo: p.patientNo })) : []);
+        if (!body.success || !body.data) throw new Error(`Patient search failed with status ${res.status}`);
+        setResults(body.data.items.map((p) => ({ id: p.id, name: p.fullName, patientNo: p.patientNo })));
         setActive(0);
       } catch (error) {
-        if ((error as Error).name !== "AbortError") toast.error("We could not search patients. Try again.");
+        if ((error as Error).name === "AbortError") return;
+        setResults([]);
+        toast.error("We could not search patients. Try again.");
       }
     }, q ? SEARCH_DEBOUNCE_MS : 0);
     return () => {

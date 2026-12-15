@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@backend/lib/api/response";
 import { matchDepositAction, unmatchDepositAction } from "@backend/features/billing/bank/bank.controller";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const field = "h-10 min-w-0 rounded-full border border-[#D5DCE5] bg-white px-4 text-sm outline-none placeholder:text-[#8A97A8] focus-visible:border-[#1D5296] focus-visible:ring-3 focus-visible:ring-[#1D5296]/15";
 const secondary = "h-9 rounded-full border border-[#D5DCE5] bg-white px-3.5 text-[13px] text-[#0E2A47] hover:bg-[#F4F6F9] disabled:opacity-60";
@@ -18,9 +19,9 @@ function useAction() {
   const run = (action: () => Promise<ActionResult<unknown>>, onDone?: () => void) => {
     setError("");
     startTransition(async () => {
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.message ?? "Saved.");

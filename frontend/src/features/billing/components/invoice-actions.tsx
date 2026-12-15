@@ -10,6 +10,8 @@ import { cancelInvoiceAction, decideVoidRequestAction, recordPaymentAction } fro
 import type { InvoiceDetail } from "@backend/features/billing/billing.types";
 import { formatWhen, peso } from "../format";
 import { PaymentFields, emptyPayment, type PaymentDraft } from "./payment-fields";
+import type { ActionResult } from "@backend/lib/api/response";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 interface InvoiceActionsProps {
   invoice: InvoiceDetail;
@@ -47,12 +49,12 @@ export function InvoiceActions({ invoice: i, canPay, canCancel, canApprove, show
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
 
-  const run = (action: () => Promise<{ success: boolean; message?: string; error?: { message: string; fields?: Record<string, string[]> } }>, fallback: string, after?: () => void) =>
+  const run = (action: () => Promise<ActionResult<unknown>>, fallback: string, after?: () => void) =>
     startTransition(async () => {
       setError("");
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
-        setError(Object.values(result.error?.fields ?? {})[0]?.[0] ?? result.error?.message ?? "Something went wrong.");
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.message ?? fallback);

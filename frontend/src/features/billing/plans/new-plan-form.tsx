@@ -12,6 +12,7 @@ import { MAX_INSTALLMENTS, MIN_INSTALLMENTS } from "@backend/features/billing/pl
 import { billingHref } from "../billing-tabs";
 import { peso } from "../format";
 import { formatDue } from "./format";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const MONTH_OPTIONS = Array.from({ length: MAX_INSTALLMENTS - MIN_INSTALLMENTS + 1 }, (_, i) => MIN_INSTALLMENTS + i);
 const DEFAULT_MONTHS = 6;
@@ -58,9 +59,9 @@ export function NewPlanForm({ invoices, today }: { invoices: InvoiceSummary[]; t
     setError("");
     if (!invoiceId) return setError("Choose an unpaid invoice.");
     startTransition(async () => {
-      const result = await createPlanAction({ invoiceId, installments: months, firstDueOn });
+      const result = await callAction(() => createPlanAction({ invoiceId, installments: months, firstDueOn }));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.message ?? "Payment plan created.");

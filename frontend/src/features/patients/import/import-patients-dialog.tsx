@@ -10,6 +10,7 @@ import { checkPatientImportAction, importPatientsAction } from "@backend/feature
 import { IMPORT_MAX_ROWS } from "@backend/features/patients/import/import.schema";
 import type { ImportCheck, ImportRowStatus } from "@backend/features/patients/import/import.types";
 import { COLUMN_FIELDS, guessColumns, parseCsv, toImportRows, type ColumnField, type ColumnMap } from "./read-csv";
+import { callAction } from "@/lib/call-action";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const STEPS = ["Choose file", "Match columns", "Check rows", "Done"] as const;
@@ -91,9 +92,9 @@ function ImportPatientsDialog({ onClose }: { onClose: () => void }) {
     if (!table || !columns) return;
     setError("");
     startBusy(async () => {
-      const result = await checkPatientImportAction({
+      const result = await callAction(() => checkPatientImportAction({
         rows: toImportRows(table.body, columns),
-      });
+      }));
       if (!result.success) return setError(result.error.message);
       setCheck(result.data);
       setStep(2);
@@ -104,9 +105,9 @@ function ImportPatientsDialog({ onClose }: { onClose: () => void }) {
     if (!table || !columns) return;
     setError("");
     startBusy(async () => {
-      const result = await importPatientsAction({
+      const result = await callAction(() => importPatientsAction({
         rows: toImportRows(table.body, columns),
-      });
+      }));
       if (!result.success) return setError(result.error.message);
       setImported(result.data.imported);
       setStep(3);

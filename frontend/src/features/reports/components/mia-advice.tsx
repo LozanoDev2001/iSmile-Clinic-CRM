@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useTransition, type ReactNode } fr
 import { Sparkles } from "lucide-react";
 import { getConsultantAdviceAction } from "@backend/features/reports/consultant.controller";
 import type { ConsultantAdvice } from "@backend/features/reports/reports.types";
+import { callAction } from "@/lib/call-action";
 
 type AdviceState = [ConsultantAdvice | null, (advice: ConsultantAdvice) => void];
 
@@ -30,7 +31,7 @@ export function MiaAdvice({ query, connected }: { query: Record<string, string |
   const ask = () => {
     setError("");
     startTransition(async () => {
-      const result = await getConsultantAdviceAction(query);
+      const result = await callAction(() => getConsultantAdviceAction(query));
       if (!result.success) {
         setError(result.error.message);
         return;

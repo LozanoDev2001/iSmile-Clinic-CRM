@@ -13,22 +13,24 @@ import { TEMPLATE_TOKENS } from "@backend/features/messaging/messaging.templates
 import type { AudiencePreview, BroadcastAudience, BroadcastSummary, Celebrant, GreetingSent, SavedReply } from "@backend/features/messaging/messaging.types";
 import { DELIVERY_LABELS } from "../messaging-state";
 import { BILLING_ENABLED } from "@backend/config/features";
+import type { ActionResult } from "@backend/lib/api/response";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const card = "glass-card flex min-w-0 flex-col gap-3 rounded-[24px] p-5";
 const primary = "fill-orange h-11 self-start rounded-full px-5 text-sm font-medium text-[#0E2A47] disabled:opacity-50";
 const textarea = "rounded-2xl border border-[#D5DCE5] bg-white px-4 py-3 text-[15px] outline-none focus-visible:border-[#1D5296] focus-visible:ring-3 focus-visible:ring-[#1D5296]/15";
 const tokens = TEMPLATE_TOKENS.map((t) => `{${t}}`).join(", ");
 
-type ActionLike = { success: boolean; message?: string; error?: { message: string; fields?: Record<string, string[]> } };
+type ActionLike = ActionResult<unknown>;
 
 function useAction() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const run = (action: () => Promise<ActionLike>, done?: (r: ActionLike) => string | undefined) =>
     startTransition(async () => {
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
-        toast.error(Object.values(result.error?.fields ?? {})[0]?.[0] ?? result.error?.message ?? "Something went wrong.");
+        toast.error(firstErrorMessage(result));
         return;
       }
       const text = done?.(result) ?? result.message;

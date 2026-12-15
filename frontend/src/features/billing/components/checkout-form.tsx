@@ -15,6 +15,7 @@ import { SERVICE_KINDS } from "@backend/features/catalog/catalog.schema";
 import { SERVICE_KIND_LABELS } from "@backend/features/catalog/catalog.types";
 import { METHOD_LABELS, formatWhen, peso } from "../format";
 import { PaymentFields, emptyPayment, type PaymentDraft } from "./payment-fields";
+import { callAction } from "@/lib/call-action";
 
 const SENIOR_AGE = 60;
 const MAX_QTY = 99;
@@ -115,7 +116,7 @@ export function CheckoutForm({ context, today }: { context: CheckoutContext; tod
     };
     if (!choice) return reset(null);
     startLoadingPatient(async () => {
-      const result = await checkoutPatientAction(choice.id);
+      const result = await callAction(() => checkoutPatientAction(choice.id));
       if (pickedId.current !== choice.id) return;
       if (!result.success) {
         toast.error(result.error.message);
@@ -152,7 +153,7 @@ export function CheckoutForm({ context, today }: { context: CheckoutContext; tod
       payment: paying ? { method: draft.method, amount: draft.amount, reference: draft.reference || null } : null,
     };
     startSaving(async () => {
-      const result = await checkoutAction(input);
+      const result = await callAction(() => checkoutAction(input));
       if (!result.success) {
         const fieldMessage = Object.values(result.error.fields ?? {})[0]?.[0];
         setError(fieldMessage ?? result.error.message);

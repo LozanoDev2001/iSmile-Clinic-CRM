@@ -17,6 +17,7 @@ import { formatDuration, groupLabel, groupServices, matchParts, visibleGroups, t
 import { ServiceForm } from "./service-form";
 import { CategoryNameDialog, DeleteCategoryDialog, TurnOffDialog } from "./services-table-dialogs";
 import { buttonClass } from "./team/team-workspace";
+import { callAction } from "@/lib/call-action";
 
 const SAVE_FAILED = "Couldn't save. Try again.";
 const OFF_CATEGORY_HINT = "Turn on the category to book this service.";
@@ -187,7 +188,7 @@ export function ServicesTable({ table, canEdit, initialOpen }: ServicesTableProp
     startTransition(async () => {
       applyOptimistic(change);
       setSaving((n) => n + 1);
-      const result = await run();
+      const result = await callAction(run);
       setSaving((n) => n - 1);
       setFailed(!result.success);
       if (!result.success) toast.error(SAVE_FAILED, { description: result.error.message });
@@ -198,7 +199,7 @@ export function ServicesTable({ table, canEdit, initialOpen }: ServicesTableProp
 
   /** Switching off asks first only when upcoming bookings use it; they stay booked either way. */
   async function confirmTurnOff(usage: BookingUsageInput, name: string, noun: string, apply: () => void) {
-    const result = await countUpcomingBookingsAction(usage);
+    const result = await callAction(() => countUpcomingBookingsAction(usage));
     if (!result.success)
       return void toast.error(SAVE_FAILED, {
         description: result.error.message,
@@ -221,7 +222,7 @@ export function ServicesTable({ table, canEdit, initialOpen }: ServicesTableProp
 
   async function addCategory(label: string): Promise<string | null> {
     setSaving((n) => n + 1);
-    const result = await changeTreatmentCategoryAction({ type: "add", label });
+    const result = await callAction(() => changeTreatmentCategoryAction({ type: "add", label }));
     setSaving((n) => n - 1);
     if (!result.success) return result.error.message;
     setDialog(null);

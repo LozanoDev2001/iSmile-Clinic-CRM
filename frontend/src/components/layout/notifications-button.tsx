@@ -16,13 +16,10 @@ const TRIGGER = {
   topbar: "glass-pill size-11 text-[#0E2A47] sm:size-[52px]",
   rail: "size-[42px] border border-[#3A74B6] text-[#EAF1FA] hover:bg-white/10",
 };
-const PANEL = {
-  topbar: "top-[72px] right-3 sm:top-[82px] sm:right-4",
-  rail: "bottom-4 left-[112px]",
-};
+const NOTIFICATION_CENTRE = "/settings/notifications";
 const DROPDOWN_SIZE = 10;
 
-function Panel({ id, variant, onClose }: { id: string; variant: keyof typeof PANEL; onClose: () => void }) {
+function Panel({ id, onClose }: { id: string; onClose: () => void }) {
   const [view, setView] = useState<"all" | "unread">("all");
   const { unread } = useNotificationSummary();
   const list = useNotificationList({ status: view, limit: DROPDOWN_SIZE });
@@ -38,7 +35,7 @@ function Panel({ id, variant, onClose }: { id: string; variant: keyof typeof PAN
     <section
       id={id}
       aria-label="Notifications"
-      className={cn("fixed z-[70] flex max-h-[min(640px,calc(100dvh-96px))] w-[400px] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-[20px] bg-white p-4 text-[#0E2A47] shadow-[0_18px_50px_rgba(14,42,71,.25)]", PANEL[variant])}
+      className="fixed top-[72px] right-3 z-[70] flex max-h-[min(640px,calc(100dvh-96px))] w-[400px] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-[20px] bg-white p-4 text-[#0E2A47] shadow-[0_18px_50px_rgba(14,42,71,.25)] sm:top-[82px] sm:right-4"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[15px] font-semibold">
@@ -90,7 +87,7 @@ function Panel({ id, variant, onClose }: { id: string; variant: keyof typeof PAN
           </p>
         )}
       </div>
-      <Link href="/settings/notifications" onClick={onClose} className="rounded-full bg-[#F4F6F9] py-2 text-center text-[13px] font-medium text-[#1D5296] hover:bg-[#EEF1F5]">
+      <Link href={NOTIFICATION_CENTRE} onClick={onClose} className="rounded-full bg-[#F4F6F9] py-2 text-center text-[13px] font-medium text-[#1D5296] hover:bg-[#EEF1F5]">
         Open notification centre
       </Link>
     </section>
@@ -102,29 +99,38 @@ export function NotificationsButton({ variant = "topbar" }: { variant?: keyof ty
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const { unread } = useNotificationSummary();
+  const isRail = variant === "rail";
+  const label = unread ? `Notifications, ${unread} unread` : "Notifications";
+  const triggerClass = cn("relative grid shrink-0 place-items-center rounded-full", TRIGGER[variant]);
+  const bell = (
+    <>
+      <Bell className={isRail ? "size-[19px]" : "size-5"} strokeWidth={1.8} aria-hidden />
+      {unread ? (
+        <span className={cn("absolute grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#D9483B] px-1 text-[10px] leading-none font-semibold text-white ring-2", isRail ? "-top-1 -right-1 ring-[#1D5296]" : "top-0.5 right-0.5 ring-white")} aria-hidden>
+          {badgeText(unread)}
+        </span>
+      ) : null}
+    </>
+  );
+  // The sidebar bell goes straight to the full list; the top bar keeps the quick dropdown.
+  if (isRail) {
+    return (
+      <Link href={NOTIFICATION_CENTRE} aria-label={label} className={triggerClass}>
+        {bell}
+      </Link>
+    );
+  }
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
-        aria-expanded={open}
-        aria-controls={panelId}
-        className={cn("relative grid shrink-0 place-items-center rounded-full", TRIGGER[variant])}
-      >
-        <Bell className={variant === "rail" ? "size-[19px]" : "size-5"} strokeWidth={1.8} aria-hidden />
-        {unread ? (
-          <span className={cn("absolute grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#D9483B] px-1 text-[10px] leading-none font-semibold text-white ring-2", variant === "rail" ? "-top-1 -right-1 ring-[#1D5296]" : "top-0.5 right-0.5 ring-white")} aria-hidden>
-            {badgeText(unread)}
-          </span>
-        ) : null}
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-label={label} aria-expanded={open} aria-controls={panelId} className={triggerClass}>
+        {bell}
       </button>
       {/* Portalled so the sidebar's stacking context can't let page content paint over the panel. */}
       {open
         ? createPortal(
             <>
               <button type="button" aria-label="Close notifications" className="fixed inset-0 z-[69] cursor-default" onClick={() => setOpen(false)} />
-              <Panel id={panelId} variant={variant} onClose={() => setOpen(false)} />
+              <Panel id={panelId} onClose={() => setOpen(false)} />
             </>,
             document.body,
           )

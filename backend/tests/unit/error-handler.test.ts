@@ -4,15 +4,23 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { withApiHandler, ok, runAction } from "@backend/lib/api/response";
 import { AppError, Errors } from "@backend/lib/errors/app-error";
-import { handleApiError, normalizeError } from "@backend/lib/errors/api-error-handler";
-import { isTransientDbError, mapPrismaError, retryTransient } from "@backend/lib/errors/prisma-error-handler";
-import { redact } from "@backend/lib/logging/logger";
+import { handleApiError, logRequestError, normalizeError } from "@backend/lib/errors/api-error-handler";
+import { isTransientDbError, isUniqueViolation, mapPrismaError, retryTransient } from "@backend/lib/errors/prisma-error-handler";
+import { logger, redact } from "@backend/lib/logging/logger";
 
 const prismaError = (code: string, meta?: Record<string, unknown>) =>
   Object.assign(new Error(`Invalid prisma.user.create() invocation: secret SQL details for ${code}`), {
     name: "PrismaClientKnownRequestError",
     code,
     meta,
+  });
+
+// Shapes captured from @prisma/adapter-mariadb 7.10 against an unreachable / refusing MySQL.
+const adapterError = (code: string, cause: Record<string, unknown>) =>
+  Object.assign(new Error("Invalid `prisma.user.findFirst()` invocation"), {
+    name: "PrismaClientKnownRequestError",
+    code,
+    meta: { modelName: "User", driverAdapterError: { name: "DriverAdapterError", cause } },
   });
 
 describe("AppError", () => {
@@ -55,14 +63,6 @@ describe("normalizeError", () => {
     });
     expect(normalizeError(nested).code).toBe("DATABASE_ERROR");
   });
-
-  // Shapes captured from @prisma/adapter-mariadb 7.10 against an unreachable / refusing MySQL.
-  const adapterError = (code: string, cause: Record<string, unknown>) =>
-    Object.assign(new Error("Invalid `prisma.user.findFirst()` invocation"), {
-      name: "PrismaClientKnownRequestError",
-      code,
-      meta: { modelName: "User", driverAdapterError: { name: "DriverAdapterError", cause } },
-    });
 
   it("maps driver-adapter pool / connection failures to DATABASE_ERROR", () => {
     const poolTimeout = adapterError("P2039", {
@@ -210,5 +210,45 @@ describe("log redaction", () => {
     expect(out.userId).toBe("u1");
     expect(out.password).toBe("[REDACTED]");
     expect(out.nested).toEqual({ token: "[REDACTED]", medicalNotes: "[REDACTED]", allergies: "[REDACTED]", ok: 1 });
+  });
+});
+
+describe("isUniqueViolation", () => {
+  it("recognises duplicate keys in the classic and driver-adapter shapes", () => {
+    expect(isUniqueViolation(prismaError("P2002"))).toBe(true);
+    expect(isUniqueViolation(adapterError("P2039", { kind: "UniqueConstraintViolation" }))).toBe(true);
+  });
+
+  it("ignores other database errors and non-Prisma errors", () => {
+    expect(isUniqueViolation(prismaError("P2025"))).toBe(false);
+    expect(isUniqueViolation(adapterError("P2039", { kind: "ForeignKeyConstraintViolation" }))).toBe(false);
+    expect(isUniqueViolation(Object.assign(new Error("dup"), { code: "P2002" }))).toBe(false);
+    expect(isUniqueViolation(null)).toBe(false);
+  });
+});
+
+describe("logRequestError", () => {
+  const request = (path: string) => ({ path, method: "GET", headers: { "x-request-id": "req-123" } });
+  const context = { routePath: "/patients/[id]", routeType: "render" };
+
+  it("logs page crashes as errors with the request id and digest, without the query string", () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+    logRequestError(Object.assign(new Error("boom"), { digest: "123456" }), request("/patients/abc?search=Maria"), context);
+    expect(error).toHaveBeenCalledWith(
+      "Unhandled INTERNAL_ERROR",
+      expect.objectContaining({ requestId: "req-123", method: "GET", path: "/patients/abc", route: "/patients/[id]", boundary: "render", digest: "123456" }),
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toContain("Maria");
+    error.mockRestore();
+  });
+
+  it("logs expected 4xx failures below error level", () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    logRequestError(Errors.forbidden(), request("/billing"), context);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith("Request rejected: FORBIDDEN", expect.objectContaining({ requestId: "req-123", path: "/billing" }));
+    error.mockRestore();
+    warn.mockRestore();
   });
 });

@@ -11,28 +11,27 @@ import { cancelPlanAction, payInstallmentAction } from "@backend/features/billin
 import type { Installment } from "@backend/features/billing/plans/plans.types";
 import { METHOD_LABELS, peso } from "../format";
 import { formatDue } from "./format";
+import type { ActionResult } from "@backend/lib/api/response";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
-type Result = { success: boolean; message?: string; error?: { message: string; fields?: Record<string, string[]> } };
 
 const METHOD_ICONS: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, gcash: Smartphone, maya: Wallet, bank_transfer: Landmark };
 const focusRing = "outline-none focus-visible:ring-3 focus-visible:ring-[#1D508E]/35 focus-visible:ring-offset-1";
 const field =
   "h-11 w-full rounded-xl border border-[#DCE4EF] bg-white px-3.5 text-sm outline-none placeholder:text-[#94A3B8] focus-visible:border-[#1D508E] focus-visible:ring-3 focus-visible:ring-[#1D508E]/15";
 
-const errorMessage = (result: Result) => Object.values(result.error?.fields ?? {})[0]?.[0] ?? result.error?.message ?? "Something went wrong.";
-
 /** Runs a server action once at a time; a failed run keeps whatever the user picked. */
 function useServerAction() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
-  const run = (action: () => Promise<Result>, fallback: string, onDone: () => void) => {
+  const run = (action: () => Promise<ActionResult<unknown>>, fallback: string, onDone: () => void) => {
     if (pending) return;
     startTransition(async () => {
       setError("");
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
-        setError(errorMessage(result));
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.message ?? fallback);

@@ -13,6 +13,7 @@ import type { ActionResult } from "@backend/lib/api/response";
 import { STATUS_PILL, firstNameOf, lastSignInText } from "./team-routes";
 import { buttonClass, useTeamWorkspace, type ConfirmOptions } from "./team-workspace";
 import { withConsent } from "./with-consent";
+import { callAction } from "@/lib/call-action";
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -49,7 +50,7 @@ export function MemberSecurity({ member }: { member: TeamMember }) {
     });
 
   const plain = async <T,>(action: Promise<ActionResult<T>>) => {
-    const result = await action;
+    const result = await callAction(() => action);
     if (result.success) {
       if (result.message) toast.success(result.message);
     } else toast.error(result.error.message);
@@ -58,7 +59,7 @@ export function MemberSecurity({ member }: { member: TeamMember }) {
 
   const resetPassword = () =>
     run({ title: `Send ${firstName} a password reset link?`, body: `A single-use link goes to ${member.email}. Their current password keeps working until they set a new one.`, confirmLabel: "Send link" }, async () => {
-      const result = await sendMemberPasswordResetAction({ userId: member.id });
+      const result = await callAction(() => sendMemberPasswordResetAction({ userId: member.id }));
       if (!result.success) toast.error(result.error.message);
       else if (result.data.emailSent) toast.success(`Reset link sent to ${member.email}.`);
       else toast.warning("The reset link could not be emailed. Check the email settings and try again.");

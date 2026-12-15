@@ -14,6 +14,7 @@ import { clinicProfileFrom, type ClinicProfile } from "@backend/features/setting
 import { Prisma } from "@backend/generated/prisma/client";
 import { assertPermission, can, recordScope, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
+import { isUniqueViolation } from "@backend/lib/errors/prisma-error-handler";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import { calculateInvoice, round2 } from "./billing.calc";
@@ -32,8 +33,6 @@ import type {
   PaymentInput,
   PaymentMethod,
 } from "./billing.types";
-
-const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
 function statusFor(patientDue: number, paid: number): InvoiceStatus {
   if (paid >= patientDue) return "paid";
@@ -94,7 +93,6 @@ export async function getCheckoutContext(user: AuthUser, query: { patientId?: st
     patientCount,
   };
 }
-
 
 export async function checkout(user: AuthUser, input: CheckoutInput): Promise<{ id: string; number: string }> {
   assertPermission(user, "billing.create");

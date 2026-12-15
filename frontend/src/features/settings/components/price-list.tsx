@@ -14,6 +14,8 @@ import { SC_PWD_DISCOUNT_RATE, VAT_RATE } from "@backend/features/billing/billin
 import { SERVICE_KIND_LABELS, TAX_CLASS_LABELS, type CatalogService, type ServiceKind } from "@backend/features/catalog/catalog.types";
 import type { KeyedEntry } from "@backend/lib/keyed-list";
 import { ServiceForm, hhmm } from "./service-form";
+import type { ActionResult } from "@backend/lib/api/response";
+import { callAction } from "@/lib/call-action";
 
 const peso = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 const PERCENT = 100;
@@ -79,10 +81,10 @@ export function PriceList({ services, categories, canEdit, vatRegistered }: Pric
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [services, query, category, kind, hmo, status, sort, categoryLabel, categories]);
 
-  const run = (task: () => Promise<{ success: boolean; message?: string; error?: { message: string } }>, after?: () => void) =>
+  const run = (task: () => Promise<ActionResult<unknown>>, after?: () => void) =>
     startBusy(async () => {
-      const result = await task();
-      if (!result.success) return void toast.error(result.error?.message ?? "Something went wrong.");
+      const result = await callAction(task);
+      if (!result.success) return void toast.error(result.error.message);
       if (result.message) toast.success(result.message);
       after?.();
       router.refresh();

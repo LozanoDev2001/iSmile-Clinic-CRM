@@ -10,6 +10,7 @@ import { logIncomingAction, simulateIncomingAction } from "@backend/features/mes
 import type { IncomingMessageInput } from "@backend/features/messaging/messaging.types";
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
 import { messagingHref, type MessagingState } from "../messaging-state";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const label = "flex flex-col gap-1.5 text-sm text-[#46566B]";
 
@@ -30,9 +31,9 @@ export function LogMessageDialog({ state, simulator }: { state: MessagingState; 
   const save = () => {
     setError("");
     startTransition(async () => {
-      const result = simulate ? await simulateIncomingAction(form) : await logIncomingAction(form);
+      const result = simulate ? await callAction(() => simulateIncomingAction(form)) : await callAction(() => logIncomingAction(form));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.data.newLead ? "Message saved. A new lead was created for them." : (result.message ?? "Message saved."));

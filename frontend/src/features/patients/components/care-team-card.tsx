@@ -14,6 +14,7 @@ import { addTreatmentsAction, cancelTreatmentAction, reassignTreatmentAction, tr
 import { formatDay } from "../format";
 import { RequestedTreatments, dentistLabel, eligibleFor, type RequestedRow } from "./requested-treatments";
 import { BILLING_ENABLED } from "@backend/config/features";
+import { callAction } from "@/lib/call-action";
 
 type Dialog = { kind: "transfer" } | { kind: "add" } | { kind: "assign"; item: PlannedTreatment } | { kind: "cancel"; item: PlannedTreatment } | null;
 
@@ -48,7 +49,7 @@ export function CareTeamCard({ patientId, team, dentists, categories }: CareTeam
 
   const run = <T,>(action: () => Promise<ActionResult<T>>, after?: (data: T) => void) =>
     startTransition(async () => {
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
         toast.error(result.error?.message ?? "Something went wrong.");
         return;

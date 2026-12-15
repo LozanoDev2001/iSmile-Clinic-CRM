@@ -44,7 +44,7 @@ export class NotificationOutbox {
       this.emails ||= email;
     } catch (error) {
       // A notification must never undo the change that raised it; the failure is logged instead.
-      logger.error("notifications.deliver_failed", { type, error: error instanceof Error ? error.message : String(error) });
+      logger.error("notifications.deliver_failed", { type, error });
     }
   }
 
@@ -56,14 +56,14 @@ export class NotificationOutbox {
       await notificationsRepository.resolve(clinicId, entityType, entityId, types, tx);
       affected.forEach((r) => this.touched.add(r.recipientId));
     } catch (error) {
-      logger.error("notifications.resolve_failed", { types, error: error instanceof Error ? error.message : String(error) });
+      logger.error("notifications.resolve_failed", { types, error });
     }
   }
 
   /** Call after the transaction has committed. */
   publish(): void {
     signal(this.touched);
-    if (this.emails) void processEmailOutbox().catch((error) => logger.error("notifications.email_outbox_failed", { error: error instanceof Error ? error.message : String(error) }));
+    if (this.emails) void processEmailOutbox().catch((error) => logger.error("notifications.email_outbox_failed", { error }));
     this.touched.clear();
     this.emails = false;
   }

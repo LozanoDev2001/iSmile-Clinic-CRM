@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { NAV_MODULES, type NavModule } from "@/config/navigation";
 import { LogoutButton } from "@/features/auth/components/session-buttons";
@@ -28,8 +28,8 @@ interface AppSidebarProps {
 }
 
 
-function isActive(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
+function isActive(pathname: string, { href, section = href }: NavModule) {
+  return pathname === section || pathname.startsWith(`${section}/`);
 }
 
 export function AppSidebar({
@@ -42,13 +42,20 @@ export function AppSidebar({
   badges,
 }: AppSidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
   const modules = NAV_MODULES.filter((m) => allowedKeys.includes(m.key));
+  const moduleHrefs = modules.map((m) => m.href).join(" ");
+
+  // <Link> only prefetches links on screen; items below the rail's fold on short screens (and the phone "More" menu) would wait a server round trip on first click.
+  useEffect(() => {
+    for (const href of moduleHrefs.split(" ")) router.prefetch(href);
+  }, [router, moduleHrefs]);
   const primary = [
     ...modules.filter((m) => PHONE_PRIMARY.includes(m.key)),
     ...modules.filter((m) => !PHONE_PRIMARY.includes(m.key)),
   ].slice(0, PHONE_SLOTS);
-  const moreActive = !primary.some((m) => isActive(pathname, m.href));
+  const moreActive = !primary.some((m) => isActive(pathname, m));
   const panelOpen = panelPaths.includes(pathname);
 
   return (
@@ -68,7 +75,7 @@ export function AppSidebar({
               <RailLink
                 key={m.key}
                 module={m}
-                active={isActive(pathname, m.href)}
+                active={isActive(pathname, m)}
                 badge={badges[m.key]}
               />
             ))}
@@ -112,7 +119,7 @@ export function AppSidebar({
           <PhoneLink
             key={m.key}
             module={m}
-            active={isActive(pathname, m.href)}
+            active={isActive(pathname, m)}
           />
         ))}
         <button
@@ -171,7 +178,7 @@ export function AppSidebar({
             </div>
             <div className="grid grid-cols-3 gap-2">
               {modules.map((m) => {
-                const active = isActive(pathname, m.href);
+                const active = isActive(pathname, m);
                 return (
                   <Link
                     key={m.key}

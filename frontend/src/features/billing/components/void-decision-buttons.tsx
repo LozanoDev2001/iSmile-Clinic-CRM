@@ -4,13 +4,14 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { decideVoidRequestAction } from "@backend/features/billing/billing.controller";
+import { callAction } from "@/lib/call-action";
 
 export function VoidDecisionButtons({ invoiceId }: { invoiceId: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const decide = (approve: boolean) =>
     startTransition(async () => {
-      const result = await decideVoidRequestAction(invoiceId, approve);
+      const result = await callAction(() => decideVoidRequestAction(invoiceId, approve));
       if (!result.success) {
         toast.error(result.error.message);
         return;

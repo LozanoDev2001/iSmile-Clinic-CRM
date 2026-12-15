@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { CircleCheck } from "lucide-react";
 import { toast } from "sonner";
 import { setConversationStatusAction } from "@backend/features/messaging/messaging.controller";
+import { callAction } from "@/lib/call-action";
 
 export function MarkDoneButton({ conversationId }: { conversationId: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const done = () =>
     start(async () => {
-      const result = await setConversationStatusAction(conversationId, "done");
+      const result = await callAction(() => setConversationStatusAction(conversationId, "done"));
       if (!result.success) {
         toast.error(result.error.message);
         return;

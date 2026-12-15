@@ -17,6 +17,7 @@ import {
   type TemplateValues,
 } from "@backend/features/messaging/messaging.templates";
 import type { SavedReply } from "@backend/features/messaging/messaging.types";
+import { callAction } from "@/lib/call-action";
 
 /** Mia's state for the composer; the composer gets null when the user can't use crwdForce. */
 export interface MiaAssist {
@@ -143,7 +144,7 @@ export function Composer({
 
   const send = () =>
     startTransition(async () => {
-      const result = await replyAction(conversationId, body);
+      const result = await callAction(() => replyAction(conversationId, body));
       if (!result.success) {
         toast.error(
           Object.values(result.error.fields ?? {})[0]?.[0] ??
@@ -157,7 +158,7 @@ export function Composer({
 
   const askMia = () =>
     startDrafting(async () => {
-      const result = await draftReplyAction(conversationId);
+      const result = await callAction(() => draftReplyAction(conversationId));
       if (!result.success) {
         toast.error(result.error.message);
         return;
@@ -167,7 +168,7 @@ export function Composer({
 
   const decide = (d: MiaDraft, decision: "used" | "dismissed") =>
     startTransition(async () => {
-      const result = await decideDraftAction(d.id, decision);
+      const result = await callAction(() => decideDraftAction(d.id, decision));
       if (!result.success) {
         toast.error(result.error.message);
         return;

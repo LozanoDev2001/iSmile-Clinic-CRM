@@ -10,6 +10,7 @@ import type { MEMBER_FILTERS } from "@backend/features/users/user.schema";
 import type { TeamPage } from "@backend/features/users/users.types";
 import { GuardedLink, useTeamWorkspace } from "./team-workspace";
 import { STATUS_PILL, memberHref, memberSubtitle, providerWarning, type MemberTab } from "./team-routes";
+import { callAction } from "@/lib/call-action";
 
 const SEARCH_DELAY_MS = 300;
 type Filter = (typeof MEMBER_FILTERS)[number];
@@ -53,7 +54,7 @@ export function EmployeeDirectory({ initial, selectedId, tab, className }: Emplo
     const request = ++latest.current;
     setLoading(true);
     setFailed(false);
-    const result = await searchTeamAction({ q: search, status: filter, page });
+    const result = await callAction(() => searchTeamAction({ q: search, status: filter, page }));
     // A newer search, filter or refresh has started; its answer wins.
     if (request !== latest.current) return;
     setLoading(false);

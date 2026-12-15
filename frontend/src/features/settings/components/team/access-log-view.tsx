@@ -10,6 +10,7 @@ import type { ACCESS_LOG_TYPES } from "@backend/features/users/user.schema";
 import type { AccessLogEntry, AccessLogPage } from "@backend/features/users/users.types";
 import { TEAM_PATH } from "./team-routes";
 import { buttonClass } from "./team-workspace";
+import { callAction } from "@/lib/call-action";
 
 type LogType = (typeof ACCESS_LOG_TYPES)[number];
 
@@ -62,7 +63,7 @@ export function AccessLogView({ initial, filters }: AccessLogViewProps) {
     if (!next || inFlight.current) return;
     inFlight.current = true;
     setLoading(true);
-    const result = await getAccessLogPageAction({ ...filters, after: next });
+    const result = await callAction(() => getAccessLogPageAction({ ...filters, after: next }));
     inFlight.current = false;
     setLoading(false);
     if (!result.success) return void toast.error(result.error.message);

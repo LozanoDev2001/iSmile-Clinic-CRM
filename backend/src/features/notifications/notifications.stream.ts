@@ -62,7 +62,7 @@ export async function streamNotifications(request: Request): Promise<Response> {
         lastSent = key;
         send("summary", summary);
       };
-      const pushSafely = (force: boolean) => push(force).catch((error) => logger.warn("notifications.stream_push_failed", { error: error instanceof Error ? error.message : String(error) }));
+      const pushSafely = (force: boolean) => push(force).catch((error) => logger.warn("notifications.stream_push_failed", { error }));
 
       let queued = false;
       unsubscribe = subscribe(user.id, () => {

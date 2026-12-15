@@ -21,6 +21,8 @@ export interface NavModule {
   /** Shorter label for the phone bottom bar. */
   shortLabel?: string;
   icon: LucideIcon;
+  /** URL prefix that marks the item active, when `href` is a page inside the section. */
+  section?: string;
   permission?: Permission;
   /** Not built yet: served by the placeholder page with this description. */
   comingSoon?: string;
@@ -86,7 +88,8 @@ export const NAV_MODULES: NavModule[] = [
     icon: ChartLine,
     permission: "reports.read",
   },
-  { key: "settings", href: "/settings", label: "Settings", icon: Settings, permission: "settings.read" },
+  // Links straight to the page /settings redirects settings.read users to, saving a server round trip per click.
+  { key: "settings", href: "/settings/clinic", section: "/settings", label: "Settings", icon: Settings, permission: "settings.read" },
   // Shown in place of Settings for people without Settings access, so everyone can reach their own profile.
   { key: "profile", href: "/profile", label: "My profile", shortLabel: "Profile", icon: UserRound },
 ];

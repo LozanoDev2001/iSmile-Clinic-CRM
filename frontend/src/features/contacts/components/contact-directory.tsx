@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { listContactsAction } from "@backend/features/contacts/contacts.controller";
 import type { ContactSummary, ContactType } from "@backend/features/contacts/contacts.types";
 import { CONTACT_TYPE_LABELS } from "../contact-labels";
+import { callAction } from "@/lib/call-action";
 
 export interface DirectoryFilter {
   id: ContactType | "all";
@@ -40,7 +41,7 @@ export function ContactDirectory({ items, total, pageSize, type, search, filters
   const loadMore = () =>
     startLoading(async () => {
       setError("");
-      const result = await listContactsAction({ type, search, page: nextPage });
+      const result = await callAction(() => listContactsAction({ type, search, page: nextPage }));
       if (!result.success) {
         setError("More contacts couldn't be loaded. Please try again.");
         return;

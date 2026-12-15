@@ -11,21 +11,19 @@ import {
 } from "@backend/features/messaging/messaging.controller";
 import type { ConversationStatus } from "@backend/features/messaging/messaging.types";
 import type { NamedRef } from "@backend/features/patients/patients.types";
+import type { ActionResult } from "@backend/lib/api/response";
+import { callAction } from "@/lib/call-action";
 
 function useRun() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const run = (
-    action: () => Promise<{
-      success: boolean;
-      message?: string;
-      error?: { message: string };
-    }>,
+    action: () => Promise<ActionResult<unknown>>,
   ) =>
     startTransition(async () => {
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
-        toast.error(result.error?.message ?? "Something went wrong.");
+        toast.error(result.error.message);
         return;
       }
       if (result.message) toast.success(result.message);

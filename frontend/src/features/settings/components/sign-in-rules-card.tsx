@@ -6,6 +6,7 @@ import { SECURITY } from "@backend/config/security";
 import { updateSignInRulesAction } from "@backend/features/settings/settings.controller";
 import type { SignInRules } from "@backend/features/settings/settings.types";
 import { Switch } from "@/components/shared/switch";
+import { callAction } from "@/lib/call-action";
 
 const RULES: { key: keyof SignInRules; title: string; description: string }[] = [
   {
@@ -28,7 +29,7 @@ export function SignInRulesCard({ rules, canEdit }: { rules: SignInRules; canEdi
     const next = { ...value, [key]: !value[key] };
     setValue(next);
     startTransition(async () => {
-      const result = await updateSignInRulesAction(next);
+      const result = await callAction(() => updateSignInRulesAction(next));
       if (result.success) {
         toast.success(result.message ?? "Saved.");
         return;

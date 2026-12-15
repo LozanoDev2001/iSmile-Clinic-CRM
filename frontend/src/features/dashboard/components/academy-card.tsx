@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { answerAcademyQuestionAction } from "@backend/features/academy/academy.controller";
 import type { AcademyResult, AcademySummary } from "@backend/features/academy/academy.types";
+import { callAction } from "@/lib/call-action";
 
 const card = "glass-card flex min-w-0 flex-col gap-3 rounded-[22px] px-5 py-[18px] max-[720px]:rounded-[20px] max-[720px]:p-4";
 
@@ -39,7 +40,7 @@ export function AcademyCard({ summary, className }: { summary: AcademySummary; c
 
   const answer = (choice: number) =>
     startSaving(async () => {
-      const response = await answerAcademyQuestionAction({ questionId: question.id, choice });
+      const response = await callAction(() => answerAcademyQuestionAction({ questionId: question.id, choice }));
       if (!response.success) {
         toast.error(response.error.message);
         return;

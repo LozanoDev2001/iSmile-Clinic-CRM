@@ -1,7 +1,7 @@
 import "server-only";
-import { Prisma } from "@backend/generated/prisma/client";
 import { assertPermission, recordScope, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
+import { isUniqueViolation } from "@backend/lib/errors/prisma-error-handler";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import { patientInputSchema } from "../patient.schema";
@@ -97,8 +97,6 @@ export async function checkPatientImport(user: AuthUser, input: ImportPatientsIn
   assertPermission(user, "patients.create");
   return summarise(await checkRows(user, input, prisma));
 }
-
-const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
 /** Saves every ready row in one transaction; duplicates and unreadable rows are skipped. */
 export async function importPatients(user: AuthUser, input: ImportPatientsInput): Promise<ImportOutcome> {

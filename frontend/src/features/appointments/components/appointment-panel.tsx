@@ -16,6 +16,8 @@ import { formatDateTime } from "@/features/patients/format";
 import type { InvoiceSummary } from "@backend/features/billing/billing.types";
 import { SOURCE_LABELS, STATUS_META, formatShortDate } from "../calendar-state";
 import { servicesList, timeRange } from "./appointment-card";
+import type { ActionResult } from "@backend/lib/api/response";
+import { callAction } from "@/lib/call-action";
 
 type NextStatus = Exclude<AppointmentStatus, "booked" | "cancelled">;
 
@@ -58,11 +60,11 @@ export function AppointmentPanel({ appointment: a, closeHref, moveHref, canUpdat
   const first = a.patient.name.split(" ")[0];
   const isToday = clinicDateOf(a.startsAt) <= clinicToday();
 
-  const run = (action: () => Promise<{ success: boolean; message?: string; error?: { message: string } }>, done: string, onSuccess?: () => void) =>
+  const run = (action: () => Promise<ActionResult<unknown>>, done: string, onSuccess?: () => void) =>
     startTransition(async () => {
-      const result = await action();
+      const result = await callAction(() => action());
       if (!result.success) {
-        toast.error(result.error?.message ?? "Something went wrong.");
+        toast.error(result.error.message);
         return;
       }
       toast.success(result.message ?? done);

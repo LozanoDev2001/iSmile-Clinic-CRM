@@ -97,6 +97,12 @@ export function isTransientDbError(error: unknown): boolean {
   return !!e && (isConnectionError(error) || isWriteConflict(e));
 }
 
+/** Duplicate key, in both the classic (P2002) and driver-adapter shapes. */
+export function isUniqueViolation(error: unknown): boolean {
+  const e = asErrorLike(error);
+  return !!e && isPrismaError(error) && (prismaCode(e) === "P2002" || adapterCause(e)?.kind === "UniqueConstraintViolation");
+}
+
 /** Unique-constraint field names, when reported (classic meta.target or adapter constraint). */
 function uniqueFields(error: ErrorLike): string[] {
   const target = error.meta?.target;
@@ -119,7 +125,7 @@ export function mapPrismaError(error: unknown): AppError | null {
   const kind = adapterCause(e)?.kind;
   const code = prismaCode(e);
 
-  if (code === "P2002" || kind === "UniqueConstraintViolation") {
+  if (isUniqueViolation(error)) {
     const fields = Object.fromEntries(
       uniqueFields(e)
         .filter((f) => !f.endsWith("_key") && f !== "PRIMARY")

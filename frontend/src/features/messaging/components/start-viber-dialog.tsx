@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PatientPicker, type PatientChoice } from "@/features/patients/components/patient-picker";
 import { startViberConversationAction } from "@backend/features/messaging/messaging.controller";
 import { messagingHref, type MessagingState } from "../messaging-state";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const label = "flex flex-col gap-1.5 text-sm text-[#46566B]";
 const MAX_BODY = 2000;
@@ -28,9 +29,9 @@ export function StartViberDialog({ state, connected }: { state: MessagingState; 
     if (!patient) return setError("Choose a patient first.");
     setError("");
     startTransition(async () => {
-      const result = await startViberConversationAction({ patientId: patient.id, body });
+      const result = await callAction(() => startViberConversationAction({ patientId: patient.id, body }));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       if (result.data.status === "failed") toast.error("Saved in the chat, but Viber didn't accept the message. Check the number and try again.");

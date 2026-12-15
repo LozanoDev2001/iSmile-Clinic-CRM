@@ -9,6 +9,7 @@ import { createContactAction, updateContactAction } from "@backend/features/cont
 import type { ContactDetail, NewContactInput } from "@backend/features/contacts/contacts.types";
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
 import { BILLING_ENABLED } from "@backend/config/features";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const DISCARD_PROMPT = "You have unsaved changes to this contact. Leave without saving?";
 const label = "flex min-w-0 flex-col gap-1.5 text-[13px] text-report-muted";
@@ -83,9 +84,9 @@ export function ContactForm({ contact, canEdit, header, related }: ContactFormPr
     setError("");
     startTransition(async () => {
       const { contactType, ...details } = form;
-      const result = contact ? await updateContactAction(contact.id, details) : await createContactAction({ ...details, contactType });
+      const result = contact ? await callAction(() => updateContactAction(contact.id, details)) : await callAction(() => createContactAction({ ...details, contactType }));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       setSaved(form);

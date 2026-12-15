@@ -5,6 +5,7 @@ import { AppError, isAppError } from "./app-error";
 import type { ErrorPayload, FieldErrors } from "./error-codes";
 import { mapPrismaError } from "./prisma-error-handler";
 import { logger } from "@backend/lib/logging/logger";
+import { REQUEST_ID_HEADER } from "@backend/lib/request-context";
 
 /** Converts a ZodError into `{ field: [messages] }` for forms and API clients. */
 export function zodFieldErrors(error: ZodError): FieldErrors {
@@ -40,6 +41,27 @@ export function logAppError(error: AppError, context: Record<string, unknown> = 
   } else {
     logger.debug(`Request rejected: ${error.code}`, { ...context, code: error.code });
   }
+}
+
+interface FailedRequest {
+  path: string;
+  method: string;
+  headers: Record<string, string | string[] | undefined>;
+}
+
+/** For Next's onRequestError: errors thrown while rendering pages, which no route/action boundary catches. */
+export function logRequestError(error: unknown, request: FailedRequest, context: { routePath: string; routeType: string }) {
+  const requestId = request.headers[REQUEST_ID_HEADER];
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  logAppError(normalizeError(error), {
+    requestId: typeof requestId === "string" ? requestId : undefined,
+    method: request.method,
+    // Query strings can carry search terms such as patient names.
+    path: request.path.split("?")[0],
+    route: context.routePath,
+    boundary: context.routeType,
+    digest: typeof digest === "string" ? digest : undefined,
+  });
 }
 
 /** Client-safe error body. Never includes stack, SQL, or `cause`. */

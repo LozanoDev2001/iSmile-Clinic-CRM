@@ -12,6 +12,7 @@ import { isPatientRight, isPrimary, isUpper, quadrantName, surfacesFor, toothNam
 import { CONDITION_CODE, CONDITION_LABEL, END_REASON_LABEL, STATE_STYLE, STATUS_LABEL, SURFACE_CODE, SURFACE_LABEL } from "../dental-format";
 import { formatDateTime } from "../format";
 import { ToothShape } from "./tooth-shape";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const card = "glass-card flex flex-col gap-3 rounded-[22px] px-[18px] py-4";
 const label = "flex min-w-0 flex-col gap-1.5 text-xs text-[#46566B]";
@@ -149,15 +150,15 @@ function RecordForm({ patientId, detail, onSaved }: { patientId: string; detail:
     if (bySurface && !surfaces.length) return setError("Tap the affected surfaces on the tooth map.");
     setError("");
     startTransition(async () => {
-      const result = await recordFindingAction(patientId, {
+      const result = await callAction(() => recordFindingAction(patientId, {
         tooth: detail.tooth,
         condition,
         status,
         surfaces,
         diagnosis,
         notes,
-      });
-      if (!result.success) return setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+      }));
+      if (!result.success) return setError(firstErrorMessage(result));
       toast.success(result.message ?? "Saved.");
       setCondition("");
       setSurfaces([]);
@@ -222,7 +223,7 @@ function FindingRow({ f, patientId, canUpdate, onSaved }: { f: ToothFindingEntry
   const [confirming, setConfirming] = useState(false);
   const close = (reason: EndReason) =>
     startTransition(async () => {
-      const result = await endFindingAction(patientId, f.id, reason);
+      const result = await callAction(() => endFindingAction(patientId, f.id, reason));
       if (!result.success) return void toast.error(result.error.message);
       toast.success(result.message ?? "Updated.");
       onSaved();

@@ -10,6 +10,7 @@ import type { KeyedEntry, KeyedListInput } from "@backend/lib/keyed-list";
 import { SaveBar } from "./team/save-bar";
 import { useUnsavedChanges } from "./team/team-workspace";
 import { Switch } from "@/components/shared/switch";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 type Row = Omit<KeyedEntry, "key"> & { key?: string };
 
@@ -50,8 +51,8 @@ export function KeyedListCard({ title, description, noun, nounPlural = `${noun}s
   const save = () =>
     startTransition(async () => {
       if (invalid) return void toast.error(`Give every ${noun} a name of at least ${MIN_LABEL} characters.`);
-      const result = await saveList(rows.map((r) => ({ ...r, label: r.label.trim() })));
-      if (!result.success) return void toast.error(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+      const result = await callAction(() => saveList(rows.map((r) => ({ ...r, label: r.label.trim() }))));
+      if (!result.success) return void toast.error(firstErrorMessage(result));
       setRows(result.data);
       toast.success(result.message ?? "Saved.");
     });

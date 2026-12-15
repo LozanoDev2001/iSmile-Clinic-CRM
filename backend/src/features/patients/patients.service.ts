@@ -1,9 +1,9 @@
 import "server-only";
 import { clinicToday } from "@backend/config/clinic";
 import { BILLING_ENABLED } from "@backend/config/features";
-import { Prisma } from "@backend/generated/prisma/client";
 import { assertPermission, can, recordScope, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
+import { isUniqueViolation } from "@backend/lib/errors/prisma-error-handler";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import { PATIENT_FILTERS, listPatientsQuerySchema, patientClinicalSchema, patientIdSchema, patientInputSchema } from "./patient.schema";
@@ -176,8 +176,6 @@ async function prepareData(user: AuthUser, input: PatientInput, tx: TransactionC
   }
   return { fields, treatments };
 }
-
-const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
 export async function createPatient(user: AuthUser, input: PatientInput, clinicalInput?: Partial<PatientClinicalInput>): Promise<{ id: string }> {
   assertPermission(user, "patients.create");

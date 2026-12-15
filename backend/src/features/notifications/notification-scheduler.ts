@@ -71,7 +71,7 @@ async function safely(task: string, run: () => Promise<unknown>) {
   try {
     await run();
   } catch (error) {
-    logger.error("notifications.scheduler_failed", { task, error: error instanceof Error ? error.message : String(error) });
+    logger.error("notifications.scheduler_failed", { task, error });
   }
 }
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { useRef, type BaseSyntheticEvent } from "react";
-import { unstable_rethrow } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, type DefaultValues, type FieldValues, type Path, type Resolver } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
 import type { ActionResult } from "@backend/lib/api/response";
+import { callAction } from "@/lib/call-action";
 
 interface UseActionFormOptions<TSchema extends z.ZodType<FieldValues, FieldValues>, TData> {
   schema: TSchema;
@@ -17,6 +17,8 @@ interface UseActionFormOptions<TSchema extends z.ZodType<FieldValues, FieldValue
   /** Toast the server's success message (default true). */
   toastOnSuccess?: boolean;
   resetOnSuccess?: boolean;
+  /** False only where UNAUTHENTICATED means bad credentials (sign-in), not an expired session. */
+  sessionRequired?: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export function useActionForm<TSchema extends z.ZodType<FieldValues, FieldValues
   onSuccess,
   toastOnSuccess = true,
   resetOnSuccess = false,
+  sessionRequired = true,
 }: UseActionFormOptions<TSchema, TData>) {
   const form = useForm<z.input<TSchema>, unknown, z.output<TSchema>>({
     // zodResolver cannot infer generic schema types; the cast restores them.
@@ -45,7 +48,7 @@ export function useActionForm<TSchema extends z.ZodType<FieldValues, FieldValues
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      const result = await action(values);
+      const result = await callAction(() => action(values), { sessionRequired });
       if (!result) return; // redirected
 
       if (result.success) {
@@ -64,13 +67,6 @@ export function useActionForm<TSchema extends z.ZodType<FieldValues, FieldValues
         }
       }
       if (!mapped) form.setError("root", { type: "server", message });
-      toast.error(message);
-    } catch (error) {
-      // A redirect() thrown by the action (e.g. after sign-in) is navigation, not a failure.
-      unstable_rethrow(error);
-      // Network failure / server crash before a result was produced.
-      const message = "We could not reach the server. Check your connection and try again.";
-      form.setError("root", { type: "network", message });
       toast.error(message);
     } finally {
       inFlight.current = false;

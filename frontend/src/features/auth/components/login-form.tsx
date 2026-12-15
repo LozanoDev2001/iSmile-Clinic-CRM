@@ -28,6 +28,7 @@ export function LoginForm({ callbackUrl, demo }: LoginFormProps) {
     schema: loginSchema,
     defaultValues: { email: "", password: "", remember: true, callbackUrl },
     action: loginAction,
+    sessionRequired: false,
   });
   const [showPassword, setShowPassword] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);

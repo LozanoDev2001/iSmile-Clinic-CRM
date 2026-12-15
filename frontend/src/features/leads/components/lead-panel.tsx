@@ -16,6 +16,7 @@ import { Avatar } from "@/components/shared/avatar";
 import { CALL_RESULT_LABELS, formatLeadTime, nextStep, sourceColor, treatmentNames, whenLabel } from "../format";
 import { TreatmentSelector } from "@/components/shared/treatment-selector";
 import { BILLING_ENABLED } from "@backend/config/features";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 // Pipeline moves offered in "Move this lead to"; the treatment is changed from Lead information instead.
 type ActionType = Exclude<LeadActionInput["type"], "set_services">;
@@ -249,9 +250,9 @@ export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBoo
     const action = buildAction();
     if (typeof action === "string") return setError(action);
     startTransition(async () => {
-      const result = await updateLeadAction(l.id, action);
+      const result = await callAction(() => updateLeadAction(l.id, action));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.message ?? "Lead updated.");
@@ -264,7 +265,7 @@ export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBoo
 
   // The lead stays at its stage and keeps its caller and reminders; the server refuses if someone else changed the list meanwhile.
   const saveTreatments = async (next: LeadTreatment[]) => {
-    const result = await updateLeadAction(l.id, { type: "set_services", serviceIds: next.map((t) => t.id), expectedServiceIds: l.interests.map((t) => t.id) });
+    const result = await callAction(() => updateLeadAction(l.id, { type: "set_services", serviceIds: next.map((t) => t.id), expectedServiceIds: l.interests.map((t) => t.id) }));
     if (!result.success) {
       toast.error(result.error.message);
       return false;

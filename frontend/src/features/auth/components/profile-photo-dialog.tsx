@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { StaffAvatar } from "@/components/shared/staff-avatar";
 import { primaryButtonClass } from "@/components/forms/styles";
 import { updateProfilePhotoAction } from "@backend/features/auth/auth.controller";
+import { callAction } from "@/lib/call-action";
 
 const PHOTO_SIZE = 192;
 const JPEG_QUALITY = 0.85;
@@ -72,7 +73,7 @@ function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: str
 
   const save = (next: string | null) =>
     startSaving(async () => {
-      const result = await updateProfilePhotoAction({ photo: next });
+      const result = await callAction(() => updateProfilePhotoAction({ photo: next }));
       if (!result.success) {
         setError(result.error.message);
         return;

@@ -10,6 +10,7 @@ import { assessmentInputSchema, missingForCompletion, type SaveMode } from "@bac
 import type { AssessmentDetail } from "@backend/features/assessments/assessment.types";
 import { SECTIONS, asBool, asList, asText, isRequired, isWide, type AnswerKey, type Question } from "../assessment-format";
 import { PhoneField } from "./phone-field";
+import { callAction } from "@/lib/call-action";
 
 type Values = Record<string, unknown>;
 type Errors = Record<string, string>;
@@ -229,7 +230,7 @@ export function AssessmentDialog({ patientId, patientName, detail, closeHref }: 
     const count = Object.values(local).filter(Boolean).length;
     if (count) return showErrors(local, mode === "complete" ? `${count} ${count === 1 ? "answer is" : "answers are"} still needed to complete the assessment. You can save it as a draft instead.` : "Fix the highlighted answers to save.");
     startTransition(async () => {
-      const result = await saveAssessmentAction(patientId, values, mode, detail.version);
+      const result = await callAction(() => saveAssessmentAction(patientId, values, mode, detail.version));
       if (!result.success) {
         const fields = Object.fromEntries(Object.entries(result.error.fields ?? {}).map(([k, m]) => [k, m[0] ?? ""]));
         return showErrors(fields, result.error.message);

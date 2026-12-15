@@ -13,6 +13,7 @@ import { MAX_LEAD_TREATMENTS, METRO_MANILA_CITIES, OUTSIDE_METRO_MANILA } from "
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
 import { leadsHref, type LeadsState } from "../leads-state";
 import { TreatmentSelector } from "@/components/shared/treatment-selector";
+import { callAction, firstErrorMessage } from "@/lib/call-action";
 
 const label = "flex min-w-0 flex-col gap-1 text-[13px] text-[#46566B]";
 const field = cn(selectClass, "h-10 w-full min-w-0 px-4 text-sm");
@@ -36,9 +37,9 @@ export function AddLeadDialog({ options, state }: { options: LeadOptions; state:
   const save = () => {
     setError("");
     startTransition(async () => {
-      const result = await createLeadAction(form);
+      const result = await callAction(() => createLeadAction(form));
       if (!result.success) {
-        setError(Object.values(result.error.fields ?? {})[0]?.[0] ?? result.error.message);
+        setError(firstErrorMessage(result));
         return;
       }
       toast.success(result.data.existingPatientNo ? `Lead added. They're already patient ${result.data.existingPatientNo}.` : "Lead added.");

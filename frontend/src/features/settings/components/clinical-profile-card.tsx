@@ -14,6 +14,7 @@ import { SaveBar } from "./team/save-bar";
 import { firstNameOf } from "./team/team-routes";
 import { useTeamWorkspace, useUnsavedChanges } from "./team/team-workspace";
 import { Switch } from "@/components/shared/switch";
+import { callAction } from "@/lib/call-action";
 
 type Draft = Omit<ClinicalProfile, "practiceAreas">;
 
@@ -62,7 +63,7 @@ export function ClinicalProfileCard({ view }: { view: ClinicalProfileView }) {
     startTransition(async () => {
       if (profile.designation === "specialist" && !profile.primarySpecialty) return void toast.error("Choose the recognised specialty.");
       const input = { userId: view.member.id, ...profile, clearLegacyAreas: clearLegacy, confirmImpact };
-      const result = await saveClinicalProfileAction(input);
+      const result = await callAction(() => saveClinicalProfileAction(input));
       if (result.success) {
         setAffected(null);
         setClearLegacy(false);
@@ -74,7 +75,7 @@ export function ClinicalProfileCard({ view }: { view: ClinicalProfileView }) {
         toast.error(result.error.message);
         return;
       }
-      const preview = await previewClinicalProfileImpactAction(input);
+      const preview = await callAction(() => previewClinicalProfileImpactAction(input));
       if (preview.success) setAffected(preview.data);
       else toast.error(preview.error.message);
     });

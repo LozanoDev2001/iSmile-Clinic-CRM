@@ -12,6 +12,7 @@ import { ACCESS_LEVEL_LABELS, VISIBLE_MODULES, VISIBLE_MODULE_GROUPS, type Acces
 import { revokeAllSessionsAction, updateProfileAction } from "@backend/features/auth/auth.controller";
 import type { MyAccount } from "@backend/features/auth/auth.types";
 import { updateProfileSchema } from "@backend/features/auth/password.schema";
+import { callAction } from "@/lib/call-action";
 
 const field =
   "h-10 w-full rounded-full border border-[#D5DCE5] bg-white px-4 text-sm outline-none focus-visible:border-[#1D5296] focus-visible:ring-3 focus-visible:ring-[#1D5296]/15 aria-invalid:border-[#D9483B]";
@@ -46,7 +47,7 @@ export function ProfileDetails({ name, email, roleLabel, account }: ProfileDetai
       const parsed = updateProfileSchema.safeParse({ name: value });
       if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check your name.");
       setError(null);
-      const result = await updateProfileAction(parsed.data);
+      const result = await callAction(() => updateProfileAction(parsed.data));
       if (!result.success) {
         setError(result.error.fields?.name?.[0] ?? null);
         return void toast.error(result.error.message);
@@ -114,7 +115,7 @@ export function SignOutEverywhere({ account }: { account: MyAccount }) {
         danger: true,
       });
       if (!ok) return;
-      const result = await revokeAllSessionsAction();
+      const result = await callAction(() => revokeAllSessionsAction());
       if (result && !result.success) toast.error(result.error.message);
     });
 
