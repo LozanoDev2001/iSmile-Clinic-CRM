@@ -3,14 +3,18 @@ import { CLINIC_A, makeUser } from "../helpers/fixtures";
 import { assessmentInputSchema, missingForCompletion, toInternationalPhone, type AssessmentInput } from "@backend/features/assessments/assessment.schema";
 
 const mocks = vi.hoisted(() => ({
-  repo: { findForPatient: vi.fn(), current: vi.fn(), create: vi.fn(), update: vi.fn(), addVersion: vi.fn(), setReportedMedical: vi.fn() },
+  repo: { findForPatient: vi.fn(), current: vi.fn(), create: vi.fn(), update: vi.fn(), addVersion: vi.fn(), setProfileFields: vi.fn() },
   patients: { findById: vi.fn() },
   replaceEmergencyContact: vi.fn(),
   audit: vi.fn(),
 }));
 
 vi.mock("@backend/features/assessments/assessment.repository", () => ({ assessmentRepository: mocks.repo }));
-vi.mock("@backend/features/patients/patients.repository", () => ({ patientsRepository: mocks.patients, replaceEmergencyContact: mocks.replaceEmergencyContact }));
+vi.mock("@backend/features/patients/patients.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@backend/features/patients/patients.repository")>()),
+  patientsRepository: mocks.patients,
+  replaceEmergencyContact: mocks.replaceEmergencyContact,
+}));
 vi.mock("@backend/lib/logging/audit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@backend/lib/logging/audit")>()),
   audit: mocks.audit,
@@ -27,6 +31,11 @@ const frontDesk = makeUser("FRONT_DESK");
 
 /** Every required question answered, with made-up test data. */
 const complete: AssessmentInput = {
+  dob: "1990-05-01",
+  sex: "female",
+  civilStatus: "single",
+  occupation: "Test occupation",
+  address: "Test address",
   emergencyName: "Test Contact",
   emergencyMobile: "+63 917 000 0000",
   landlineNotApplicable: true,
@@ -43,7 +52,6 @@ const complete: AssessmentInput = {
   seriousIllness: false,
   conditions: ["asthma", "other"],
   conditionsOther: "Test condition",
-  excessiveBleeding: false,
   infectious: ["none"],
   cancer: false,
   smokeOrDrink: false,
@@ -106,9 +114,73 @@ describe("assessment answers", () => {
   });
 
   it("lists what's missing before an assessment can be completed", () => {
-    expect(missingForCompletion(assessmentInputSchema.parse(complete))).toEqual({});
-    const missing = missingForCompletion(assessmentInputSchema.parse({ ...complete, landlineNotApplicable: false, hasAllergies: true, habits: null }));
+    expect(missingForCompletion(assessmentInputSchema.parse(complete), "adult")).toEqual({});
+    const missing = missingForCompletion(assessmentInputSchema.parse({ ...complete, landlineNotApplicable: false, hasAllergies: true, habits: null }), "adult");
     expect(Object.keys(missing).sort()).toEqual(["allergyDetails", "emergencyLandline", "habits"]);
+    // Excess bleeding is optional on the clinic's form.
+    expect(missingForCompletion(assessmentInputSchema.parse({ ...complete, excessiveBleeding: null }), "adult")).toEqual({});
+  });
+});
+
+describe("child form", () => {
+  const child: AssessmentInput = {
+    dob: "2015-03-02",
+    sex: "male",
+    address: "Test address",
+    gradeLevel: "Grade 5",
+    school: "Test school",
+    parentName: "Test Parent",
+    parentProfession: "Engineer",
+    financiallyResponsible: "Test Parent",
+    emergencyName: "Test Parent (mother)",
+    emergencyMobile: "+63 917 000 0000",
+    landlineNotApplicable: true,
+    physician: "Dr. Test, 0917 000 0000",
+    takingMedication: false,
+    hasAllergies: false,
+    earlyIllness: false,
+    childConditions: ["none"],
+    headaches: false,
+    immunized: true,
+    childHistory: ["asthma"],
+    pregnancyProblems: false,
+    unpleasantExperience: false,
+    learningProblems: false,
+    reasonForVisit: "Check-up",
+    firstDentalVisit: true,
+    oralTrauma: false,
+    toothache: false,
+    breastFed: true,
+    bottleAtSleep: false,
+    sweets: true,
+    brushingTimes: ["rising", "bedtime"],
+    fluorideSources: ["toothpaste"],
+    flossTongue: false,
+    childHabits: ["none"],
+    cavities: false,
+    localAnesthesia: false,
+    teethConcern: "No",
+  };
+
+  it("completes on the child questions, without the adult ones", () => {
+    expect(missingForCompletion(assessmentInputSchema.parse(child), "child")).toEqual({});
+    expect(Object.keys(missingForCompletion(assessmentInputSchema.parse(child), "adult"))).toContain("civilStatus");
+    const missing = missingForCompletion(assessmentInputSchema.parse({ ...child, school: null, brushingTimes: ["other"] }), "child");
+    expect(Object.keys(missing).sort()).toEqual(["brushingOther", "school"]);
+  });
+
+  it("leaves marital status and occupation on the profile untouched", async () => {
+    await saveAssessment(dentist, PATIENT_ID, child, "complete", null, "child");
+    expect(mocks.repo.create).toHaveBeenCalledWith(CLINIC_A, PATIENT_ID, "child", expect.objectContaining({ status: "completed" }), expect.anything());
+    expect(mocks.repo.setProfileFields.mock.calls[0][1]).not.toHaveProperty("civilStatus");
+    expect(mocks.repo.setProfileFields.mock.calls[0][1]).not.toHaveProperty("occupation");
+  });
+
+  it("keeps a saved assessment on its form and needs a choice for a new one", async () => {
+    mocks.repo.current.mockResolvedValue({ id: ASSESSMENT_ID, form: "child", version: 1, completedAt: null });
+    await expect(saveAssessment(dentist, PATIENT_ID, child, "complete", 1, "adult")).resolves.toEqual({ version: 2 });
+    mocks.repo.current.mockResolvedValue(null);
+    await expect(saveAssessment(dentist, PATIENT_ID, child, "draft", null, null)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
   });
 });
 
@@ -118,14 +190,14 @@ describe("assessment access", () => {
   });
 
   it("lets the dental assistant read but not save", async () => {
-    mocks.repo.findForPatient.mockResolvedValue({ medicalAlerts: null, medications: null, patientGuardians: [], assessment: null });
+    mocks.repo.findForPatient.mockResolvedValue({ dob: null, sex: null, civilStatus: null, occupation: null, contact: { address: null }, medicalAlerts: null, medications: null, patientGuardians: [], assessment: null });
     await expect(getAssessment(assistant, PATIENT_ID)).resolves.toMatchObject({ status: "not_started", version: null });
-    await expect(saveAssessment(assistant, PATIENT_ID, complete, "complete", null)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(saveAssessment(assistant, PATIENT_ID, complete, "complete", null, "adult")).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("hides patients outside a dentist's own list", async () => {
     mocks.patients.findById.mockResolvedValue(null);
-    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", null)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", null, "adult")).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(mocks.patients.findById).toHaveBeenCalledWith({ clinicId: CLINIC_A, assigneeId: dentist.id }, PATIENT_ID, { includeMedical: false });
   });
 });
@@ -133,36 +205,46 @@ describe("assessment access", () => {
 describe("getAssessment", () => {
   it("merges saved answers with the profile's shared fields", async () => {
     mocks.repo.findForPatient.mockResolvedValue({
+      dob: new Date("1990-05-01T00:00:00Z"),
+      sex: "female",
+      civilStatus: "married",
+      occupation: "Teacher",
+      contact: { address: "Taguig" },
       medicalAlerts: "Penicillin",
       medications: null,
-      patientGuardians: [{ relationship: "Sister", landline: null, landlineNa: true, guardianContact: { fullName: "Test Contact", phone: "0917 000 0000" } }],
+      patientGuardians: [{ landline: null, landlineNa: true, guardianContact: { fullName: "Test Contact", phone: "0917 000 0000" } }],
       assessment: { status: "in_progress", answers: { hasAllergies: true, symptoms: ["bad_breath"] }, version: 2, createdAt: new Date(), updatedAt: new Date(), completedAt: null, createdBy: null, updatedBy: { fullName: "Dr. Test" }, versions: [] },
     });
     const a = await getAssessment(dentist, PATIENT_ID);
-    expect(a.values).toMatchObject({ hasAllergies: true, allergyDetails: "Penicillin", symptoms: ["bad_breath"], emergencyMobile: "+639170000000", landlineNotApplicable: true, cancer: null });
+    expect(a.values).toMatchObject({ hasAllergies: true, allergyDetails: "Penicillin", symptoms: ["bad_breath"], emergencyMobile: "+639170000000", landlineNotApplicable: true, cancer: null, dob: "1990-05-01", sex: "female", civilStatus: "married", occupation: "Teacher", address: "Taguig" });
     expect(a).toMatchObject({ status: "in_progress", version: 2, updatedBy: "Dr. Test" });
   });
 });
 
 describe("saveAssessment", () => {
   it("refuses to complete an unfinished assessment but saves it as a draft", async () => {
-    await expect(saveAssessment(dentist, PATIENT_ID, { reasonForVisit: "Toothache" }, "complete", null)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    await expect(saveAssessment(dentist, PATIENT_ID, { reasonForVisit: "Toothache" }, "draft", null)).resolves.toEqual({ version: 1 });
-    expect(mocks.repo.create).toHaveBeenCalledWith(CLINIC_A, PATIENT_ID, expect.objectContaining({ status: "in_progress", completedAt: null }), expect.anything());
+    await expect(saveAssessment(dentist, PATIENT_ID, { reasonForVisit: "Toothache" }, "complete", null, "adult")).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    await expect(saveAssessment(dentist, PATIENT_ID, { reasonForVisit: "Toothache" }, "draft", null, "adult")).resolves.toEqual({ version: 1 });
+    expect(mocks.repo.create).toHaveBeenCalledWith(CLINIC_A, PATIENT_ID, "adult", expect.objectContaining({ status: "in_progress", completedAt: null }), expect.anything());
   });
 
   it("completes, keeps a version, and writes the shared fields once", async () => {
-    await saveAssessment(dentist, PATIENT_ID, complete, "complete", null);
-    const data = mocks.repo.create.mock.calls[0][2];
+    await saveAssessment(dentist, PATIENT_ID, complete, "complete", null, "adult");
+    const data = mocks.repo.create.mock.calls[0][3];
     expect(data.status).toBe("completed");
     expect(data.answers).not.toHaveProperty("allergyDetails");
     expect(data.answers).not.toHaveProperty("emergencyName");
+    expect(data.answers).not.toHaveProperty("dob");
     expect(mocks.repo.addVersion).toHaveBeenCalledWith(ASSESSMENT_ID, 1, "completed", expect.objectContaining({ reasonForVisit: "Check-up" }), dentist.id, expect.anything());
-    expect(mocks.repo.setReportedMedical).toHaveBeenCalledWith(PATIENT_ID, { medicalAlerts: null, medications: "Test medicine 5 mg" }, expect.anything());
+    expect(mocks.repo.setProfileFields).toHaveBeenCalledWith(
+      PATIENT_ID,
+      { dob: new Date("1990-05-01T00:00:00Z"), sex: "female", civilStatus: "single", occupation: "Test occupation", address: "Test address", medicalAlerts: null, medications: "Test medicine 5 mg" },
+      expect.anything(),
+    );
     expect(mocks.replaceEmergencyContact).toHaveBeenCalledWith(
       CLINIC_A,
       PATIENT_ID,
-      { fullName: "Test Contact", phone: "+639170000000", relationship: null, landline: null, landlineNa: true },
+      { fullName: "Test Contact", phone: "+639170000000", landline: null, landlineNa: true },
       expect.anything(),
     );
     const entry = mocks.audit.mock.calls[0][0];
@@ -173,15 +255,15 @@ describe("saveAssessment", () => {
   it("updates the next version and keeps the first completion date", async () => {
     const firstCompleted = new Date("2026-11-01T00:00:00Z");
     mocks.repo.current.mockResolvedValue({ id: ASSESSMENT_ID, version: 3, completedAt: firstCompleted });
-    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", 3)).resolves.toEqual({ version: 4 });
+    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", 3, "adult")).resolves.toEqual({ version: 4 });
     expect(mocks.repo.update).toHaveBeenCalledWith(ASSESSMENT_ID, 3, expect.objectContaining({ status: "in_progress", completedAt: firstCompleted }), expect.anything());
   });
 
   it("refuses a save based on an older version", async () => {
     mocks.repo.current.mockResolvedValue({ id: ASSESSMENT_ID, version: 4, completedAt: null });
-    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", 3)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", 3, "adult")).rejects.toMatchObject({ code: "CONFLICT" });
     mocks.repo.update.mockResolvedValue(0);
-    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", 4)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(saveAssessment(dentist, PATIENT_ID, complete, "draft", 4, "adult")).rejects.toMatchObject({ code: "CONFLICT" });
     expect(mocks.repo.addVersion).not.toHaveBeenCalled();
   });
 });

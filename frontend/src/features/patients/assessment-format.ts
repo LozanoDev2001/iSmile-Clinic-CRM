@@ -1,4 +1,4 @@
-import { ASSESSMENT_REQUIRED, type AssessmentValues } from "@backend/features/assessments/assessment.schema";
+import { ASSESSMENT_REQUIRED, type AssessmentForm, type AssessmentValues } from "@backend/features/assessments/assessment.schema";
 import type { AssessmentState } from "@backend/features/assessments/assessment.types";
 
 export type AnswerKey = keyof AssessmentValues;
@@ -11,7 +11,8 @@ interface Option {
 /** One question as both the read-only view and the edit form render it. */
 export type Question =
   | { kind: "yesno"; key: AnswerKey; label: string; detail?: { key: AnswerKey; label: string }; choice?: { key: AnswerKey; label: string; options: readonly Option[] } }
-  | { kind: "date"; key: AnswerKey; label: string }
+  | { kind: "date"; key: AnswerKey; label: string; /** No "Unknown" or "Never" choice, as for a date of birth. */ exact?: boolean }
+  | { kind: "select"; key: AnswerKey; label: string; options: readonly Option[] }
   | { kind: "text" | "textarea"; key: AnswerKey; label: string; placeholder?: string }
   | { kind: "multi"; key: AnswerKey; label: string; options: readonly Option[]; other?: { key: AnswerKey; label: string } }
   | { kind: "phone"; key: AnswerKey; label: string; notApplicableKey?: AnswerKey };
@@ -35,6 +36,18 @@ const yesno = (key: AnswerKey, label: string, detailLabel?: string, detailKey?: 
   detail: detailLabel && detailKey ? { key: detailKey, label: detailLabel } : undefined,
 });
 
+const SEX_OPTIONS: readonly Option[] = [
+  { id: "female", label: "Female" },
+  { id: "male", label: "Male" },
+];
+
+const CIVIL_STATUS_OPTIONS: readonly Option[] = [
+  { id: "single", label: "Single" },
+  { id: "married", label: "Married" },
+  { id: "widowed", label: "Widowed" },
+  { id: "separated", label: "Separated" },
+];
+
 const CONDITIONS: readonly Option[] = [
   { id: "arthritis", label: "Arthritis or rheumatism" },
   { id: "blood_disorder", label: "Blood disorders (anaemia or leukaemia)" },
@@ -49,7 +62,25 @@ const CONDITIONS: readonly Option[] = [
   { id: "none", label: "None" },
 ];
 
-export const SECTIONS: Section[] = [
+/** The adult form, for patients 19 and above. */
+const ADULT_SECTIONS: Section[] = [
+  {
+    id: "personal",
+    title: "Personal information",
+    groups: [
+      {
+        questions: [
+          { kind: "date", key: "dob", label: "Date of birth", exact: true },
+          { kind: "select", key: "sex", label: "Sex", options: SEX_OPTIONS },
+          { kind: "select", key: "civilStatus", label: "Marital status", options: CIVIL_STATUS_OPTIONS },
+          { kind: "text", key: "heightCm", label: "Height", placeholder: "cm" },
+          { kind: "text", key: "weightKg", label: "Weight", placeholder: "kg" },
+          { kind: "text", key: "occupation", label: "Occupation" },
+          { kind: "textarea", key: "address", label: "Address" },
+        ],
+      },
+    ],
+  },
   {
     id: "emergency",
     title: "Person to notify in case of emergency",
@@ -57,9 +88,8 @@ export const SECTIONS: Section[] = [
       {
         questions: [
           { kind: "text", key: "emergencyName", label: "Name of spouse, family member or significant other" },
-          { kind: "text", key: "emergencyRelationship", label: "Relationship", placeholder: "e.g. Spouse" },
-          { kind: "phone", key: "emergencyMobile", label: "Mobile number" },
           { kind: "phone", key: "emergencyLandline", label: "Landline number", notApplicableKey: "landlineNotApplicable" },
+          { kind: "phone", key: "emergencyMobile", label: "Mobile number" },
         ],
       },
     ],
@@ -129,16 +159,9 @@ export const SECTIONS: Section[] = [
     title: "Dental history",
     groups: [
       {
-        title: "General dental history",
         questions: [
           { kind: "textarea", key: "reasonForVisit", label: "Reason for visit" },
           { kind: "date", key: "lastDentalVisit", label: "Date of last visit with the dentist" },
-          { kind: "date", key: "lastXray", label: "Date of last dental X-ray" },
-        ],
-      },
-      {
-        title: "Previous treatment and symptoms",
-        questions: [
           {
             kind: "multi",
             key: "previousTreatments",
@@ -154,6 +177,10 @@ export const SECTIONS: Section[] = [
             ],
             other: { key: "treatmentsOther", label: "Other treatment" },
           },
+          { kind: "date", key: "lastXray", label: "Date of last dental X-ray" },
+          { kind: "text", key: "brushing", label: "How often and how long do you brush?", placeholder: "e.g. Twice a day, 2 minutes" },
+          yesno("flossTongue", "Do you floss or brush your tongue?"),
+          yesno("fluoride", "Do you use fluoride toothpaste or fluoride rinse?"),
           {
             kind: "multi",
             key: "symptoms",
@@ -171,29 +198,9 @@ export const SECTIONS: Section[] = [
               { id: "none", label: "None" },
             ],
           },
-        ],
-      },
-      {
-        title: "Additional dental questions",
-        questions: [
           yesno("jawClicking", "Any jaw clicking, popping or pain in your facial muscles or around your ear?"),
           yesno("headaches", "Do you have frequent headaches, neck pain or shoulder pain?"),
           yesno("lostTeeth", "Have you lost any teeth or had any teeth removed?", "Which teeth, and why", "lostTeethDetails"),
-          yesno("orthodontic", "Have you had any orthodontic work?", "What and when", "orthodonticDetails"),
-          yesno("unpleasantExperience", "Have you had any unpleasant dental experiences?", "What happened", "unpleasantDetails"),
-        ],
-      },
-    ],
-  },
-  {
-    id: "hygiene",
-    title: "Oral hygiene and habits",
-    groups: [
-      {
-        questions: [
-          { kind: "text", key: "brushing", label: "How often and how long do you brush?", placeholder: "e.g. Twice a day, 2 minutes" },
-          yesno("flossTongue", "Do you floss or brush your tongue?"),
-          yesno("fluoride", "Do you use fluoride toothpaste or fluoride rinse?"),
           {
             kind: "multi",
             key: "habits",
@@ -208,6 +215,8 @@ export const SECTIONS: Section[] = [
             ],
             other: { key: "habitsOther", label: "Other habit" },
           },
+          yesno("orthodontic", "Have you had any orthodontic work?", "What and when", "orthodonticDetails"),
+          yesno("unpleasantExperience", "Have you had any unpleasant dental experiences?", "What happened", "unpleasantDetails"),
         ],
       },
     ],
@@ -219,7 +228,152 @@ export const SECTIONS: Section[] = [
   },
 ];
 
-const REQUIRED = new Set<string>(ASSESSMENT_REQUIRED);
+const option = (id: string, label: string): Option => ({ id, label });
+
+/** The child form, for patients 0 to 18; a parent or guardian usually answers it. */
+const CHILD_SECTIONS: Section[] = [
+  {
+    id: "personal",
+    title: "Personal information",
+    groups: [
+      {
+        questions: [
+          { kind: "date", key: "dob", label: "Date of birth", exact: true },
+          { kind: "select", key: "sex", label: "Sex", options: SEX_OPTIONS },
+          { kind: "text", key: "heightCm", label: "Height", placeholder: "cm" },
+          { kind: "text", key: "weightKg", label: "Weight", placeholder: "kg" },
+          { kind: "textarea", key: "address", label: "Address" },
+          { kind: "text", key: "gradeLevel", label: "Grade level" },
+          { kind: "text", key: "school", label: "School" },
+          { kind: "text", key: "parentName", label: "Parent's or guardian's name" },
+          { kind: "text", key: "parentProfession", label: "Parent's profession" },
+          { kind: "text", key: "financiallyResponsible", label: "Who is financially responsible for this account?" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "emergency",
+    title: "Person to notify in case of emergency",
+    groups: [
+      {
+        questions: [
+          { kind: "text", key: "emergencyName", label: "Name (relationship)", placeholder: "e.g. Maria Santos (mother)" },
+          { kind: "phone", key: "emergencyLandline", label: "Landline number", notApplicableKey: "landlineNotApplicable" },
+          { kind: "phone", key: "emergencyMobile", label: "Mobile number" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "history",
+    title: "Medical and dental history",
+    groups: [
+      {
+        questions: [
+          { kind: "text", key: "physician", label: "Name of physician and telephone number" },
+          yesno("takingMedication", "Is your child taking any medications?", "Medicines and dosage, if known", "medicationDetails"),
+          yesno("hasAllergies", "Does your child have allergies?", "Allergens and known reactions", "allergyDetails"),
+          yesno("earlyIllness", "Has your child ever had surgery, been hospitalised or had a serious illness during the first years of life?", "Details", "earlyIllnessDetails"),
+          {
+            kind: "multi",
+            key: "childConditions",
+            label: "Does your child have any of the following?",
+            options: [
+              option("heart", "Heart problems"),
+              option("hiv", "AIDS or has tested HIV+"),
+              option("hepatitis", "Hepatitis"),
+              option("fainting", "Fainting spells"),
+              option("dizziness", "Dizziness"),
+              option("seizures", "Seizures"),
+              option("behavior_learning", "Behaviour or learning problem"),
+              option("other", "Other"),
+              option("none", "None"),
+            ],
+            other: { key: "childConditionsOther", label: "Please specify" },
+          },
+          yesno("headaches", "Does your child experience frequent headaches?"),
+          yesno("immunized", "Is the child's immunisation up to date?"),
+          {
+            kind: "multi",
+            key: "childHistory",
+            label: "Has your child had a history of the following? Select all that apply.",
+            options: [
+              option("diabetes", "Diabetes"),
+              option("rheumatic_fever", "Rheumatic fever"),
+              option("epilepsy", "Epilepsy"),
+              option("asthma", "Asthma"),
+              option("kidney_infection", "Kidney infection"),
+              option("cerebral_palsy", "Cerebral palsy"),
+              option("liver", "Liver problems"),
+              option("congenital", "Congenital birth defects"),
+              option("intellectual_disability", "Intellectual disability"),
+              option("eyesight", "Eyesight problems"),
+              option("cancer", "Cancer"),
+              option("infections", "Infections"),
+              option("speech", "Speech impairments"),
+              option("hearing", "Hearing loss"),
+              option("other", "Other"),
+              option("none", "None"),
+            ],
+            other: { key: "childHistoryOther", label: "Please specify" },
+          },
+          yesno("pregnancyProblems", "Any problem during or after pregnancy?", "Details", "pregnancyDetails"),
+          yesno("unpleasantExperience", "Any unpleasant medical or dental experience?", "What happened", "unpleasantDetails"),
+          yesno("learningProblems", "Any problems in learning, cooperating or understanding?", "Details", "learningDetails"),
+          { kind: "textarea", key: "reasonForVisit", label: "Reason for visit" },
+          yesno("firstDentalVisit", "Is this the child's first visit to a dentist?"),
+          yesno("oralTrauma", "Has the child had any oral or facial trauma, such as falls, blows or chipped teeth?", "What happened", "traumaDetails"),
+          yesno("toothache", "Has the child ever had a toothache?"),
+          yesno("breastFed", "Was the child breastfed?"),
+          yesno("bottleAtSleep", "Does the child go to sleep with a bottle or pacifier in the mouth?"),
+          yesno("sweets", "Does your child have snacks, sweets, juice or soda?"),
+          {
+            kind: "multi",
+            key: "brushingTimes",
+            label: "When does your child brush their teeth?",
+            options: [option("rising", "Upon rising"), option("after_eating", "After eating"), option("bedtime", "Before bedtime"), option("other", "Other")],
+            other: { key: "brushingOther", label: "When else?" },
+          },
+          {
+            kind: "multi",
+            key: "fluorideSources",
+            label: "Does your child take any fluoride supplement?",
+            options: [option("bottled_water", "Bottled water"), option("vitamins", "Fluoride vitamins"), option("rinse_gel", "Fluoride rinse or gel"), option("toothpaste", "Toothpaste"), option("none", "None")],
+          },
+          yesno("flossTongue", "Does your child floss or brush their tongue?"),
+          {
+            kind: "multi",
+            key: "childHabits",
+            label: "Does your child do any of the following? Select all that apply.",
+            options: [
+              option("snore", "Snore"),
+              option("grind", "Grind teeth"),
+              option("restless_sleep", "Restless sleep"),
+              option("breath_hold", "Hold their breath while asleep"),
+              option("nightmares", "Get nightmares"),
+              option("lip_biting", "Lip biting"),
+              option("thumb_sucking", "Thumb sucking"),
+              option("mouth_breathing", "Mouth breathing"),
+              option("nail_biting", "Nail biting"),
+              option("none", "None"),
+            ],
+          },
+          yesno("cavities", "Have cavities been noted in the past?"),
+          yesno("localAnesthesia", "Has your child received a local anaesthetic?"),
+          { kind: "text", key: "teethConcern", label: "Does your child think there's anything wrong with their teeth?" },
+        ],
+      },
+    ],
+  },
+  ADULT_SECTIONS[ADULT_SECTIONS.length - 1],
+];
+
+/** The questions for a form; the adult form until a form is known. */
+export const sectionsFor = (form: AssessmentForm | null): Section[] => (form === "child" ? CHILD_SECTIONS : ADULT_SECTIONS);
+
+// A key is required in every form that asks it, so one set serves both.
+const REQUIRED = new Set<string>([...ASSESSMENT_REQUIRED.adult, ...ASSESSMENT_REQUIRED.child]);
 export const isRequired = (key: AnswerKey) => REQUIRED.has(key);
 
 /** Long answers take the full row. */
@@ -257,4 +411,47 @@ export function sectionProgress(section: Section, values: Record<string, unknown
 export function conditionsSummary(ids: string[], other: string | null): string | null {
   if (ids.includes("none")) return null;
   return ids.map((id) => (id === "other" && other ? `Other: ${other}` : optionLabel(CONDITIONS, id))).join(", ");
+}
+
+/** All answer keys a question writes, follow-ups included. */
+export function questionKeys(q: Question): string[] {
+  const keys: (string | undefined)[] = [q.key];
+  if (q.kind === "yesno") keys.push(q.detail?.key, q.choice?.key);
+  if (q.kind === "multi") keys.push(q.other?.key);
+  if (q.kind === "phone") keys.push(q.notApplicableKey);
+  return keys.filter((k): k is string => !!k);
+}
+
+const longDay = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/** A question's answer as plain text for a summary; null when unanswered. */
+export function answerText(q: Question, values: Record<string, unknown>): string | null {
+  const v = values[q.key];
+  switch (q.kind) {
+    case "yesno": {
+      const b = asBool(v);
+      if (b === null) return null;
+      if (!b) return "No";
+      const choice = q.choice ? asText(values[q.choice.key]) : "";
+      const detail = q.detail ? asText(values[q.detail.key]) : "";
+      return ["Yes", q.choice && choice ? optionLabel(q.choice.options, choice) : "", detail].filter(Boolean).join(" · ");
+    }
+    case "select":
+      return asText(v) ? optionLabel(q.options, asText(v)) : null;
+    case "date": {
+      const d = asText(v);
+      return d ? (DATE_WORDS[d] ?? longDay(d)) : null;
+    }
+    case "multi": {
+      const list = asList(v);
+      if (!list?.length) return null;
+      const other = q.other ? asText(values[q.other.key]) : "";
+      return list.map((id) => (id === "other" && other ? `Other: ${other}` : optionLabel(q.options, id))).join(", ");
+    }
+    case "phone":
+      if (q.notApplicableKey && values[q.notApplicableKey] === true) return "No landline";
+      return asText(v) || null;
+    default:
+      return asText(v) || null;
+  }
 }

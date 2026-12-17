@@ -42,7 +42,7 @@ export const updateProfileSchema = z.object({
 });
 
 /** Photos are resized to a small JPEG in the browser; the cap stops oversized payloads reaching the database. */
-export const PROFILE_PHOTO_MAX_CHARS = 200_000;
+export const PROFILE_PHOTO_MAX_CHARS = 400_000;
 
 export const profilePhotoSchema = z.object({
   photo: z

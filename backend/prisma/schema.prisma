@@ -40,6 +40,7 @@ model Clinic {
   invoiceVoidRequests InvoiceVoidRequest[]
   invoices            Invoice[]
   leadSources         LeadSource[]
+  leadAssessments     LeadAssessment[]
   leads               Lead[]
   patients            Patient[]
   payers              Payer[]
@@ -169,6 +170,7 @@ model AuditLog {
   id         BigInt   @id @default(autoincrement())
   clinicId   String   @map("clinic_id") @db.Char(36)
   actorId    String?  @map("actor_id") @db.Char(36)
+  actorRole  String?  @map("actor_role") @db.VarChar(40)
   action     String   @db.VarChar(255)
   entityType String   @map("entity_type") @db.VarChar(255)
   entityId   String?  @map("entity_id") @db.Char(36)
@@ -182,6 +184,7 @@ model AuditLog {
   @@index([actorId], map: "actor_id")
   @@index([clinicId, action, occurredAt], map: "audit_actor_idx")
   @@index([clinicId, occurredAt], map: "audit_clinic_time_idx")
+  @@index([clinicId, actorId, occurredAt], map: "audit_clinic_actor_time_idx")
   @@index([clinicId, entityType, entityId, occurredAt], map: "audit_entity_idx")
   @@map("audit_logs")
 }
@@ -583,6 +586,21 @@ model Invoice {
   @@map("invoices")
 }
 
+/// The initial assessment a new patient sent with a website booking; copied to the patient on conversion.
+model LeadAssessment {
+  id          String   @id @default(uuid()) @db.Char(36)
+  clinicId    String   @map("clinic_id") @db.Char(36)
+  leadId      String   @unique(map: "lead_assessments_lead") @map("lead_id") @db.Char(36)
+  form        String   @default("adult") @db.VarChar(10)
+  answers     Json
+  submittedAt DateTime @default(now()) @map("submitted_at")
+  clinic      Clinic   @relation(fields: [clinicId], references: [id], onUpdate: Restrict, map: "lead_assessments_clinic_fkey")
+  lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "lead_assessments_lead_fkey")
+
+  @@index([clinicId], map: "lead_assessments_clinic")
+  @@map("lead_assessments")
+}
+
 model LeadActivity {
   id           String   @id @default(uuid()) @db.Char(36)
   leadId       String   @map("lead_id") @db.Char(36)
@@ -630,6 +648,7 @@ model Lead {
   wonValue            Decimal?       @map("won_value") @db.Decimal(12, 2)
   appointmentId       String?        @map("appointment_id") @db.Char(36)
   leadActivities      LeadActivity[]
+  assessment          LeadAssessment?
   services            LeadService[]
   clinic              Clinic         @relation(fields: [clinicId], references: [id], onUpdate: Restrict, map: "leads_ibfk_1")
   contact             Contact        @relation(fields: [contactId], references: [id], onUpdate: Restrict, map: "leads_ibfk_2")
@@ -1053,6 +1072,8 @@ model PatientAssessment {
   id          String                     @id @default(uuid()) @db.Char(36)
   clinicId    String                     @map("clinic_id") @db.Char(36)
   patientId   String                     @unique(map: "patient_assessments_patient") @map("patient_id") @db.Char(36)
+  /// Which question set: "adult" (19 and above) or "child" (0 to 18).
+  form        String                     @default("adult") @db.VarChar(10)
   status      String                     @db.VarChar(20)
   answers     Json
   version     Int                        @default(1)

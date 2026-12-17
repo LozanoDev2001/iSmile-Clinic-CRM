@@ -39,7 +39,7 @@ type SummaryRow = Prisma.PatientGetPayload<{ select: typeof summarySelect }>;
 
 /** DATE columns come back as UTC midnight; keep them as plain calendar dates. */
 export const toDateString = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
-const fromDateString = (s: string | null) => (s ? new Date(`${s}T00:00:00Z`) : null);
+export const fromDateString = (s: string | null) => (s ? new Date(`${s}T00:00:00Z`) : null);
 
 function toSummary({ contact, dob, ...patient }: SummaryRow): PatientSummary {
   return { ...patient, dob: toDateString(dob), fullName: contact.fullName, phone: contact.phone, email: contact.email };
@@ -131,8 +131,8 @@ function splitData(data: PatientFields) {
 
 const clinicalColumns = (c: PatientClinicalData) => ({ medicalAlerts: c.allergies, medicalConditions: c.medicalConditions, medications: c.medications });
 
-/** The landline is only touched when given, so the profile form never clears what the assessment recorded. */
-export type EmergencyContactData = { fullName: string; phone: string | null; relationship: string | null; landline?: string | null; landlineNa?: boolean } | null;
+/** The landline and relationship are only touched when given, so neither form clears what the other recorded. */
+export type EmergencyContactData = { fullName: string; phone: string | null; relationship?: string | null; landline?: string | null; landlineNa?: boolean } | null;
 
 export async function replaceEmergencyContact(clinicId: string, patientId: string, emergency: EmergencyContactData, tx: TransactionClient) {
   const current = await tx.patientGuardian.findFirst({ where: { patientId, isPrimary: true }, select: { guardianContactId: true } });

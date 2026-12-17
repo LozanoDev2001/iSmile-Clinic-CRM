@@ -107,23 +107,29 @@ export interface AuditEntry {
  */
 export async function audit(entry: AuditEntry, tx?: TransactionClient): Promise<void> {
   const { requestId, ipAddress } = await getRequestContext();
-  const data = {
-    action: entry.action,
-    entityType: entry.resourceType,
-    entityId: entry.resourceId ?? null,
-    actorId: entry.actorId ?? null,
-    clinicId: entry.clinicId,
-    beforeData: entry.before ? (redact(entry.before) as object) : undefined,
-    afterData: entry.metadata ? (redact(entry.metadata) as object) : undefined,
-    ip: ipAddress,
+  const write = async (client: TransactionClient) => {
+    // The actor's role is read from the database at the time of the event, never taken from the request.
+    const actorRole = entry.actorId
+      ? ((await client.userRole.findFirst({ where: { userId: entry.actorId }, select: { role: { select: { code: true } } } }))?.role.code ?? null)
+      : null;
+    await client.auditLog.create({
+      data: {
+        action: entry.action,
+        entityType: entry.resourceType,
+        entityId: entry.resourceId ?? null,
+        actorId: entry.actorId ?? null,
+        actorRole,
+        clinicId: entry.clinicId,
+        beforeData: entry.before ? (redact(entry.before) as object) : undefined,
+        afterData: entry.metadata ? (redact(entry.metadata) as object) : undefined,
+        ip: ipAddress,
+      },
+    });
   };
 
-  if (tx) {
-    await tx.auditLog.create({ data });
-    return;
-  }
+  if (tx) return write(tx);
   try {
-    await prisma.auditLog.create({ data });
+    await write(prisma);
   } catch (error) {
     logger.error("Failed to write audit log", { requestId, action: entry.action, error });
   }

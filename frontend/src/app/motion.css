@@ -1,0 +1,49 @@
+/* Shared CRM motion: one set of timings, transform/opacity only, and nothing moves under prefers-reduced-motion. */
+:root {
+  --motion-fast: 180ms;
+  --motion-base: 260ms;
+  --motion-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes motion-fade {
+  from { opacity: 0; }
+}
+@keyframes motion-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+}
+@keyframes motion-zoom {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+}
+@keyframes motion-sheet {
+  from { transform: translateY(100%); }
+}
+
+/* In the components layer so a utility class on the same element (its own transition or animation) still wins. */
+@layer components {
+@media (prefers-reduced-motion: no-preference) {
+  /* Opacity only: a transform here would re-anchor fixed-position bars inside the page while it runs. */
+  .motion-page > * {
+    animation: motion-fade var(--motion-base) ease-out backwards;
+  }
+  .motion-pop {
+    transform-origin: top right;
+    animation: motion-pop var(--motion-fast) var(--motion-ease-out) backwards;
+  }
+  .motion-dialog[open] {
+    animation: motion-zoom var(--motion-base) var(--motion-ease-out);
+  }
+  .motion-dialog[open]::backdrop,
+  .motion-backdrop {
+    animation: motion-fade var(--motion-base) ease-out;
+  }
+  .motion-sheet {
+    animation: motion-sheet var(--motion-base) var(--motion-ease-out);
+  }
+  .motion-press {
+    transition: transform var(--motion-fast) ease-out, filter var(--motion-fast) ease-out;
+  }
+  .motion-press:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+}

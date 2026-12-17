@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "../features/site/site.css";
+@import "./motion.css";
 
 @custom-variant dark (&:is(.dark *));
 /* Full-size auth card (demo spec) on desktop screens tall enough to fit it. */

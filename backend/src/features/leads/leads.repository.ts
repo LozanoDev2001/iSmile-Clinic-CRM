@@ -63,6 +63,7 @@ const detailSelect = {
   contact: { select: { fullName: true, phone: true, email: true, preferredChannel: true } },
   convertedPatient: { select: { id: true, patientNo: true } },
   appointment: { select: { id: true, startsAt: true, status: true } },
+  assessment: { select: { submittedAt: true } },
   leadActivities: {
     orderBy: { occurredAt: "desc" },
     take: ACTIVITY_LIMIT,
@@ -117,6 +118,11 @@ export const leadsRepository = {
     return prisma.leadSource.findMany({ where: { clinicId }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   },
 
+  /** A lead source by name, created the first time it is needed. */
+  ensureSource(clinicId: string, name: string, tx: TransactionClient) {
+    return tx.leadSource.upsert({ where: { clinicId_name: { clinicId, name } }, create: { clinicId, name }, update: {}, select: { id: true } });
+  },
+
   sourceExists(clinicId: string, id: string, tx: TransactionClient) {
     return tx.leadSource.count({ where: { id, clinicId } });
   },
@@ -128,6 +134,17 @@ export const leadsRepository = {
       select: { id: true, fullName: true, phone: true, patient: { select: { id: true, patientNo: true } }, leads: { where: { status: "open" }, select: { id: true }, take: 1 } },
     });
     return candidates.find((c) => (c.phone ?? "").replace(/\D/g, "").endsWith(digits.slice(-10))) ?? null;
+  },
+
+  /** A patient's contact whose name matches and whose email or phone (last 10 digits) matches the lookup. */
+  async patientContactByLookup(clinicId: string, fullName: string, lookup: { email: string } | { digits: string }, tx: TransactionClient = prisma) {
+    const byEmail = "email" in lookup;
+    const candidates = await tx.contact.findMany({
+      where: { clinicId, patient: { isNot: null }, ...(byEmail ? { email: lookup.email } : { phone: { contains: lookup.digits.slice(-7) } }) },
+      select: { id: true, fullName: true, phone: true, patient: { select: { id: true, patientNo: true } }, leads: { where: { status: "open" }, select: { id: true }, take: 1 } },
+    });
+    const sameName = (n: string) => n.trim().replace(/\s+/g, " ").toLowerCase() === fullName.trim().replace(/\s+/g, " ").toLowerCase();
+    return candidates.find((c) => sameName(c.fullName) && (byEmail || (c.phone ?? "").replace(/\D/g, "").endsWith(lookup.digits.slice(-10)))) ?? null;
   },
 
   createContact(clinicId: string, data: { fullName: string; phone: string | null; email: string | null; preferredChannel: string | null; city?: string | null }, tx: TransactionClient) {
@@ -160,7 +177,7 @@ export const leadsRepository = {
     return tx.lead.update({ where: { id }, data, select: { id: true } });
   },
 
-  addActivity(data: { leadId: string; actorId: string; activityType: string; content: string | null }, tx: TransactionClient) {
+  addActivity(data: { leadId: string; actorId: string | null; activityType: string; content: string | null }, tx: TransactionClient) {
     return tx.leadActivity.create({ data });
   },
 

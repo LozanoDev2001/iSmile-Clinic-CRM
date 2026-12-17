@@ -65,6 +65,7 @@ interface InvoiceVoidRequested { invoiceId: string; number: string; requestId: s
 interface InvoiceVoidDecided { invoiceId: string; number: string; requestId: string; requesterId: string; approved: boolean; deciderName: string }
 interface LeadAssigned { leadId: string; leadName: string; assigneeId: string; hot: boolean; actorName: string }
 interface LeadHot { leadId: string; sourceName: string | null }
+interface WebRequest { leadId: string; existingLead: boolean }
 interface LeadCall { leadId: string; leadName: string; assigneeId: string; dueAt: Date }
 interface AppointmentEvent { appointmentId: string; dentistId: string | null; startsAt: Date; patientName: string; actorName: string }
 interface AppointmentTransferred { appointmentId: string; previousDentistId: string; previousStartsAt: Date }
@@ -82,6 +83,7 @@ export interface NotificationPayloads {
   "invoice.void_decided": InvoiceVoidDecided;
   "lead.assigned": LeadAssigned;
   "lead.hot_unassigned": LeadHot;
+  "lead.web_request": WebRequest;
   "lead.call_due": LeadCall;
   "lead.call_overdue": LeadCall;
   "appointment.booked": AppointmentEvent;
@@ -149,6 +151,22 @@ export const NOTIFICATION_EVENTS: { [K in NotificationType]: EventDefinition<Not
     recipients: withPermission("leads.update"),
     render: (p) => ({ title: `Hot lead waiting${p.sourceName ? ` · ${p.sourceName}` : ""}`, body: "A new hot lead has no one assigned yet. Call within the hour.", link: `/leads?lead=${p.leadId}`, entityId: p.leadId }),
     email: genericEmail("A hot lead is waiting to be assigned"),
+  },
+
+  /** Someone asked for an appointment on the clinic website → everyone who can follow up leads. */
+  "lead.web_request": {
+    category: "leads",
+    priority: () => "high",
+    permission: "leads.update",
+    entity: "lead",
+    recipients: withPermission("leads.update"),
+    render: (p) => ({
+      title: "Appointment request from the website",
+      body: p.existingLead ? "Someone with an open lead asked for an appointment online. Call them to agree a time." : "A new visitor asked for an appointment online. Call them to agree a time.",
+      link: `/leads?lead=${p.leadId}`,
+      entityId: p.leadId,
+    }),
+    email: genericEmail("An appointment request came in from the website"),
   },
 
   /** Scheduler: the assignee's next call is coming up. Hidden once the lead moves on or changes hands. */

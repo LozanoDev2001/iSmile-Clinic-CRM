@@ -113,6 +113,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           canUpdate={can(user, "leads.update")}
           canOpenPatients={can(user, "patients.read")}
           canBook={can(user, "appointments.create") && can(user, "patients.create")}
+          canReadMedical={can(user, "patients.medical.read")}
           closeHref={closeHref}
         />
       ) : null}

@@ -1,6 +1,6 @@
 import type { DayLeadPerformance } from "@backend/features/dashboard/dashboard.types";
 
-export type Granularity = "daily" | "weekly" | "monthly";
+export type Granularity = "daily" | "monthly";
 export type LeadCounts = Omit<DayLeadPerformance, "date">;
 
 /** One point on the chart: the counts of every day from `from` to `to` (YYYY-MM-DD, inclusive). */
@@ -9,36 +9,17 @@ export interface LeadBucket extends LeadCounts {
   to: string;
 }
 
-// 7D shows each day; 30D, 90D and custom ranges up to about six months show weeks; longer ones show months.
-const MAX_DAILY_DAYS = 7;
-const MAX_WEEKLY_DAYS = 186;
-// getUTCDay() is 0 for Sunday; weeks start on Monday, as the clinic has no week-start setting.
-const DAYS_PER_WEEK = 7;
-const DAYS_BACK_TO_MONDAY = 6;
+// 7D, 30D, 90D and custom ranges up to about six months show each day; longer custom ranges show months.
+const MAX_DAILY_DAYS = 186;
 const MONTH_KEY_LENGTH = 7;
 
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
-export function granularityFor(dayCount: number): Granularity {
-  if (dayCount <= MAX_DAILY_DAYS) return "daily";
-  return dayCount <= MAX_WEEKLY_DAYS ? "weekly" : "monthly";
-}
+export const granularityFor = (dayCount: number): Granularity => (dayCount <= MAX_DAILY_DAYS ? "daily" : "monthly");
 
-/** The Monday on or before the date. */
-export function weekStart(date: string) {
-  const d = asDate(date);
-  d.setUTCDate(
-    d.getUTCDate() - ((d.getUTCDay() + DAYS_BACK_TO_MONDAY) % DAYS_PER_WEEK),
-  );
-  return d.toISOString().slice(0, 10);
-}
+const bucketKey = (date: string, granularity: Granularity) => (granularity === "monthly" ? date.slice(0, MONTH_KEY_LENGTH) : date);
 
-function bucketKey(date: string, granularity: Granularity) {
-  if (granularity === "weekly") return weekStart(date);
-  return granularity === "monthly" ? date.slice(0, MONTH_KEY_LENGTH) : date;
-}
-
-/** Groups consecutive days into buckets; partial first and last weeks or months keep only the days given. */
+/** Groups consecutive days into buckets; partial first and last months keep only the days given. */
 export function toBuckets(
   days: DayLeadPerformance[],
   granularity: Granularity,

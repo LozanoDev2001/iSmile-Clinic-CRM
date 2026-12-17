@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
   // users. Pages render dynamically; use explicit request-scoped caching only.
   poweredByHeader: false,
   devIndicators: false,
+  // 90 is for the public site's large photos (PHOTO_QUALITY), where 75 shows compression blocks.
+  images: { qualities: [75, 90] },
   // Inlined so client components see the same flag as the server (backend/src/config/features.ts).
   env: { FEATURE_BILLING: process.env.FEATURE_BILLING ?? "false" },
   // Native / Node-only packages: load at runtime instead of bundling.
@@ -48,6 +50,10 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  // The old Patient Resources page became iSmile Resources.
+  async redirects() {
+    return [{ source: "/patient-resources", destination: "/ismile-resources", permanent: true }];
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

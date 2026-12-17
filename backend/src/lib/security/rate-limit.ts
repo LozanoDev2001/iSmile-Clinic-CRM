@@ -74,12 +74,12 @@ export function createRateLimiter(store: RateLimitStore) {
       const { count, resetAt } = await store.hit(key, rule.windowMs, now);
       return { allowed: count <= rule.limit, remaining: Math.max(0, rule.limit - count), resetAt };
     },
-    /** Throws RATE_LIMITED when the limit is exceeded. */
-    async enforce(key: string, rule: RateLimitRule): Promise<void> {
+    /** Throws RATE_LIMITED when the limit is exceeded, with an optional message for the person affected. */
+    async enforce(key: string, rule: RateLimitRule, message?: string): Promise<void> {
       const result = await this.check(key, rule);
       if (!result.allowed) {
         logSecurityEvent("rate_limited", { bucket: key.split(":")[0] });
-        throw Errors.rateLimited();
+        throw Errors.rateLimited(message);
       }
     },
     reset: (key: string) => store.reset(key),

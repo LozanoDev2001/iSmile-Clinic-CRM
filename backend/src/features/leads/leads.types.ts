@@ -44,6 +44,8 @@ export interface LeadDetail extends LeadCard {
   preferredChannel: string | null;
   patient: { id: string; patientNo: string } | null;
   appointment: { id: string; startsAt: Date; status: string } | null;
+  /** When a website assessment arrived; the answers are fetched separately, for medical access only. */
+  assessmentSubmittedAt: Date | null;
   activities: LeadActivityEntry[];
 }
 

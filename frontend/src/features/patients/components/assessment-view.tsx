@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ChevronDown, ClipboardList } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AssessmentDetail } from "@backend/features/assessments/assessment.types";
-import { DATE_WORDS, SECTIONS, STATUS_META, asBool, asList, asText, isMissing, isWide, optionLabel, sectionProgress, type Question, type Section } from "../assessment-format";
+import { DATE_WORDS, STATUS_META, asBool, asList, asText, isMissing, isWide, optionLabel, sectionProgress, sectionsFor, type Question, type Section } from "../assessment-format";
 import { formatDate, formatDateTime, formatDay } from "../format";
 
 const NOT_RECORDED = <span className="text-[#9AA6B6]">Not recorded yet</span>;
@@ -147,7 +147,7 @@ export function AssessmentView({ detail: d, editHref }: { detail: AssessmentDeta
         </dl>
       </section>
 
-      {SECTIONS.map((s) => (
+      {sectionsFor(d.form).map((s) => (
         <SectionCard key={s.id} section={s} values={values} />
       ))}
 

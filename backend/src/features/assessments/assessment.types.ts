@@ -1,4 +1,4 @@
-import type { AssessmentStatus, AssessmentValues } from "./assessment.schema";
+import type { AssessmentForm, AssessmentStatus, AssessmentValues } from "./assessment.schema";
 
 export type AssessmentState = "not_started" | AssessmentStatus;
 
@@ -10,6 +10,8 @@ export interface AssessmentVersionEntry {
 }
 
 export interface AssessmentDetail {
+  /** Null only before the first save when the patient's date of birth is unknown: staff choose. */
+  form: AssessmentForm | null;
   status: AssessmentState;
   /** Saved answers merged with the profile's allergy, medicine and emergency-contact fields. */
   values: AssessmentValues;
@@ -21,6 +23,13 @@ export interface AssessmentDetail {
   updatedBy: string | null;
   completedAt: Date | null;
   history: AssessmentVersionEntry[];
+}
+
+/** The assessment a new patient sent with a website booking. */
+export interface LeadAssessmentDetail {
+  form: AssessmentForm;
+  values: AssessmentValues;
+  submittedAt: Date;
 }
 
 /** Patient-reported answers the profile's clinical card reflects. */

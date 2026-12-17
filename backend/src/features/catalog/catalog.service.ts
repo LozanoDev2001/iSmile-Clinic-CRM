@@ -6,7 +6,7 @@ import { assertPermission, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
-import { mergeKeyedList, readKeyedList, type KeyedEntry } from "@backend/lib/keyed-list";
+import { mergeKeyedList, type KeyedEntry } from "@backend/lib/keyed-list";
 import { settingsRepository } from "@backend/features/settings/settings.repository";
 import type { Prisma } from "@backend/generated/prisma/client";
 import {
@@ -22,8 +22,8 @@ import {
 } from "./catalog.schema";
 import { catalogRepository, type TreatmentCategoryFilter } from "./catalog.repository";
 import { DEFAULT_PRICE_LIST } from "./default-price-list";
+import { listPosition, loadTreatmentCategories, treatmentCategoriesFrom } from "./offered-services";
 import {
-  DEFAULT_TREATMENT_CATEGORIES,
   type CatalogService,
   type ServiceInput,
   type ServicesTable,
@@ -50,9 +50,6 @@ async function assertNameFree(clinicId: string, name: string, excludeId: string 
   if (await catalogRepository.nameTaken(clinicId, name, excludeId, tx)) throw Errors.conflict(DUPLICATE_NAME, { name: [DUPLICATE_NAME] });
 }
 
-// Default items keep the clinic's standard order (consultation first); the clinic's own items follow by name.
-const DEFAULT_ORDER = new Map(DEFAULT_PRICE_LIST.map((s, i) => [s.code, i]));
-const listPosition = (code: string) => DEFAULT_ORDER.get(code) ?? DEFAULT_PRICE_LIST.length;
 
 /** Every item, active first; inactive ones stay listed so they can be reviewed or switched back on. */
 export async function listServices(actor: AuthUser): Promise<CatalogService[]> {
@@ -163,15 +160,7 @@ export async function restoreDefaultPriceList(actor: AuthUser): Promise<{ added:
 
 // ─── Treatment categories ───────────────────────────────────────────────────
 
-/** The clinic's treatment categories from clinics.settings, or the starting list until one is saved. */
-export const treatmentCategoriesFrom = (settings: unknown): KeyedEntry[] =>
-  readKeyedList((settings as { catalog?: { categories?: unknown } } | null)?.catalog?.categories, DEFAULT_TREATMENT_CATEGORIES);
-
-export async function loadTreatmentCategories(clinicId: string, tx: TransactionClient = prisma): Promise<KeyedEntry[]> {
-  const clinic = await settingsRepository.findClinicSettings(clinicId, tx);
-  if (!clinic) throw Errors.notFound("clinic");
-  return treatmentCategoriesFrom(clinic.settings);
-}
+export { loadTreatmentCategories, offeredServices, treatmentCategoriesFrom } from "./offered-services";
 
 export async function getTreatmentCategories(actor: AuthUser): Promise<KeyedEntry[]> {
   assertPermission(actor, "settings.read");
@@ -297,17 +286,6 @@ export async function getServicesTable(actor: AuthUser): Promise<ServicesTable> 
 /** Keys of switched-off categories; their services cannot be booked or offered by Mia. */
 export async function offCategoryKeys(clinicId: string, tx: TransactionClient = prisma): Promise<Set<string>> {
   return new Set((await loadTreatmentCategories(clinicId, tx)).filter((c) => !c.active).map((c) => c.key));
-}
-
-/** Active dental services the clinic offers, in category order then list order; those under a switched-off category are left out. */
-export async function offeredServices(clinicId: string) {
-  const [services, categories] = await Promise.all([catalogRepository.listActive(clinicId), loadTreatmentCategories(clinicId)]);
-  const position = new Map(categories.map((c, i) => [c.key, i]));
-  const off = new Set(categories.filter((c) => !c.active).map((c) => c.key));
-  const rank = (key: string | null) => position.get(key ?? "") ?? categories.length;
-  return services
-    .filter((s) => s.kind === "service" && !(s.categoryKey && off.has(s.categoryKey)))
-    .sort((a, b) => rank(a.categoryKey) - rank(b.categoryKey) || listPosition(a.code) - listPosition(b.code) || a.name.localeCompare(b.name));
 }
 
 /** A category must be on the list and switched on, unless the treatment already had it. */

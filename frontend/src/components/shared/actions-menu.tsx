@@ -58,7 +58,7 @@ export function ActionsMenu({ label, actions }: { label: string; actions: MenuAc
         <MoreHorizontal className="size-4" aria-hidden />
       </button>
       {open ? (
-        <div id={menuId} role="menu" aria-label={label} onKeyDown={onMenuKey} className="absolute top-full right-0 z-30 mt-1 flex min-w-52 flex-col rounded-2xl border border-[#E3E7ED] bg-white p-1.5 shadow-[0_12px_32px_rgba(16,48,90,0.14)]">
+        <div id={menuId} role="menu" aria-label={label} onKeyDown={onMenuKey} className="motion-pop absolute top-full right-0 z-30 mt-1 flex min-w-52 flex-col rounded-2xl border border-[#E3E7ED] bg-white p-1.5 shadow-[0_12px_32px_rgba(16,48,90,0.14)]">
           {actions.map((action, i) => (
             <button
               key={action.label}

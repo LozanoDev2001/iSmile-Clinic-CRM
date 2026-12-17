@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
-import { DEFAULT_LOGIN_REDIRECT, LOGIN_PATH, PUBLIC_API_PREFIXES, PUBLIC_PATHS } from "@backend/config/security";
+import { DEFAULT_LOGIN_REDIRECT, LOGIN_PATH, PUBLIC_API_PREFIXES, PUBLIC_PATHS, PUBLIC_SITE_PATHS } from "@backend/config/security";
 import { authConfig } from "@backend/lib/auth.config";
 
 /**
@@ -14,7 +14,10 @@ const { auth } = NextAuth(authConfig);
 
 const SESSION_COOKIE = /^(__Secure-)?authjs\.session-token/;
 
-function buildCsp(nonce: string) {
+// Only the public Contact page embeds a third-party frame (the Google map).
+const MAP_FRAME_PATH = "/contact";
+
+function buildCsp(nonce: string, allowMapFrame: boolean) {
   const isDev = process.env.NODE_ENV === "development";
   return [
     "default-src 'self'",
@@ -24,6 +27,7 @@ function buildCsp(nonce: string) {
     "img-src 'self' blob: data:",
     "font-src 'self'",
     `connect-src 'self'${isDev ? " ws:" : ""}`,
+    ...(allowMapFrame ? ["frame-src https://www.google.com"] : []),
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -37,7 +41,8 @@ export default auth((req) => {
   const isLoggedIn = !!req.auth?.user?.id;
   const isApi = pathname.startsWith("/api/");
   const isPublic =
-    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ||
+    pathname === "/" ||
+    [...PUBLIC_PATHS, ...PUBLIC_SITE_PATHS].some((p) => pathname === p || pathname.startsWith(`${p}/`)) ||
     PUBLIC_API_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   if (isLoggedIn && pathname === LOGIN_PATH) {
@@ -60,7 +65,7 @@ export default auth((req) => {
 
   const requestId = crypto.randomUUID();
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCsp(nonce);
+  const csp = buildCsp(nonce, pathname === MAP_FRAME_PATH);
 
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-request-id", requestId);
@@ -74,5 +79,5 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt|mp4)$).*)"],
 };

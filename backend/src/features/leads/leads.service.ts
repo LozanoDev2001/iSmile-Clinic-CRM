@@ -1,6 +1,7 @@
 import "server-only";
 import { CLINIC_TIME_ZONE, addDays, clinicInstant, clinicToday } from "@backend/config/clinic";
 import { bookInTransaction } from "@backend/features/appointments/appointments.service";
+import { adoptLeadAssessment } from "@backend/features/assessments/assessment.service";
 import { round2 } from "@backend/features/billing/billing.calc";
 import { catalogRepository } from "@backend/features/catalog/catalog.repository";
 import { searchTreatmentPage, treatmentCategoryTabs } from "@backend/features/catalog/catalog.service";
@@ -142,6 +143,7 @@ function toDetail(row: LeadDetailRow): LeadDetail {
     preferredChannel: row.contact.preferredChannel,
     patient: row.convertedPatient,
     appointment: row.appointment,
+    assessmentSubmittedAt: row.assessment?.submittedAt ?? null,
     activities: row.leadActivities.map((a) => ({ id: a.id, type: a.activityType, content: a.content, actorName: a.actor?.fullName ?? null, occurredAt: a.occurredAt })),
   };
 }
@@ -199,8 +201,15 @@ export async function createLead(user: AuthUser, input: CreateLeadInput): Promis
   return result;
 }
 
-/** The patient behind a lead: the contact's existing patient record, or a new one numbered like any other. */
+/** The patient behind a lead, who takes over any assessment the lead sent from the website. */
 async function patientForLead(user: AuthUser, lead: LeadDetailRow, dentistId: string | null, tx: TransactionClient): Promise<string> {
+  const patientId = await findOrCreatePatient(user, lead, dentistId, tx);
+  if (lead.assessment) await adoptLeadAssessment(user, lead.id, patientId, tx);
+  return patientId;
+}
+
+/** The contact's existing patient record, or a new one numbered like any other. */
+async function findOrCreatePatient(user: AuthUser, lead: LeadDetailRow, dentistId: string | null, tx: TransactionClient): Promise<string> {
   if (lead.convertedPatient) return lead.convertedPatient.id;
   const existing = await tx.patient.findUnique({ where: { contactId: lead.contactId }, select: { id: true } });
   if (existing) return existing.id;

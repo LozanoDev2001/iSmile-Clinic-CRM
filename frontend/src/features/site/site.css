@@ -1,0 +1,285 @@
+/* Public clinic website: "clinical editorial". Tokens avoid the CRM's names; base styles apply only inside .site. */
+
+/* inline: the font variables are set on the .site wrapper, not :root */
+@theme inline {
+  --font-editorial: var(--font-site-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-ui: var(--font-site-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-classic: var(--font-site-serif), Georgia, serif;
+}
+
+@theme {
+  /* Medical palette: text #122056, accent #5B65DC, secondary #EEEFFD, page #FAFAFD, bars and tiles #FFFFFF. */
+
+  /* Ink and text; the softer tones keep 4.5:1 on every light surface */
+  --color-ink: #122056;
+  --color-ink-soft: #3a4573;
+  --color-subtle: #5a6389;
+
+  /* Indigo accent: buttons and links on 700, secondary fills on 50, dark sections on 900 */
+  --color-brand-50: #eeeffd;
+  --color-brand-100: #dfe1fb;
+  --color-brand-200: #c4c8f5;
+  --color-brand-300: #9da3ec;
+  --color-brand-500: #6e77e2;
+  --color-brand-600: #4c56ce;
+  --color-brand-700: #5b65dc;
+  --color-brand-800: #2e3a8c;
+  --color-brand-900: #122056;
+
+  /* Surfaces and hairlines */
+  --color-canvas: #fafafd;
+  --color-sand: #eeeffd;
+  --color-line: #dddff3;
+
+  /* Accent highlight: rules, numerals and emphasis; clay readable on navy, clay-ink for small text on light surfaces */
+  --color-clay: #7c84e6;
+  --color-clay-ink: #4650c8;
+
+  --color-danger: #b42318;
+  --color-success: #13795b;
+
+  --radius-card: 2px;
+  /* Buttons, fields and the hero photo */
+  --radius-soft: 6px;
+
+  /* Fluid type: hero headline 36–72px, hero lead 17–20px */
+  --text-display: clamp(2.25rem, 1.5rem + 3.75vw, 4.5rem);
+  --text-display--line-height: 1.04;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 600;
+  --text-lead: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  --text-lead--line-height: 1.6;
+}
+
+@layer base {
+  html:has(.site) {
+    scroll-behavior: smooth;
+  }
+
+  .site {
+    @apply bg-canvas text-ink antialiased;
+    font-family: var(--font-site-sans), ui-sans-serif, system-ui, sans-serif;
+    font-size: 1rem;
+    /* Clips sideways slide-ins without creating a scroll container, so sticky elements keep working. */
+    overflow-x: clip;
+    --reveal-distance: 24px;
+    --reveal-duration: 700ms;
+    --reveal-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  @media (max-width: 639px) {
+    .site {
+      --reveal-distance: 16px;
+      --reveal-duration: 600ms;
+    }
+  }
+
+  .site :is(h1, h2) {
+    @apply text-balance text-inherit;
+    font-family: var(--font-site-sans), ui-sans-serif, system-ui, sans-serif;
+    font-weight: 500;
+    letter-spacing: -0.035em;
+  }
+
+  .site :is(h3, h4) {
+    @apply text-balance;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .site p {
+    @apply text-pretty;
+  }
+
+  .site :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 3px;
+  }
+
+  .site ::selection {
+    background: var(--color-brand-100);
+  }
+}
+
+@layer components {
+  .site-label {
+    @apply text-[0.72rem] font-semibold tracking-[0.18em] uppercase;
+  }
+
+  .prose-clinic p + p {
+    @apply mt-5;
+  }
+
+  .faq-item summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .faq-item[open] .faq-icon {
+    transform: rotate(45deg);
+  }
+}
+
+html:has(dialog.mobile-menu[open]),
+html:has(dialog.gallery-lightbox[open]) {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .testimonial-slide {
+    animation: testimonial-in 500ms ease-out;
+  }
+}
+
+@keyframes testimonial-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.mobile-menu[open] {
+  animation: menu-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* Scroll reveal: RevealObserver marks elements pending/animate/instant; only transform and opacity animate. */
+.site [data-reveal],
+.site [data-intro] > * {
+  --reveal-from: translate3d(0, var(--reveal-distance), 0);
+}
+.site [data-reveal="down"] {
+  --reveal-from: translate3d(0, calc(var(--reveal-distance) * -1), 0);
+}
+.site [data-reveal="left"] {
+  --reveal-from: translate3d(calc(var(--reveal-distance) * -1.25), 0, 0);
+}
+.site [data-reveal="right"] {
+  --reveal-from: translate3d(calc(var(--reveal-distance) * 1.25), 0, 0);
+}
+.site [data-reveal="zoom"] {
+  --reveal-from: scale(0.96);
+}
+.site [data-reveal="fade"] {
+  --reveal-from: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .site [data-revealed="pending"] {
+    opacity: 0;
+  }
+  .site [data-revealed="animate"] {
+    animation: site-reveal var(--reveal-duration) var(--reveal-ease) var(--reveal-delay, 0ms) backwards;
+  }
+  .site [data-intro] > * {
+    animation: site-reveal 800ms var(--reveal-ease) backwards;
+  }
+  .site [data-intro] > :nth-child(2) {
+    animation-delay: 90ms;
+  }
+  .site [data-intro] > :nth-child(3) {
+    animation-delay: 180ms;
+  }
+  .site [data-intro] > :nth-child(4) {
+    animation-delay: 270ms;
+  }
+  .site [data-intro] > :nth-child(n + 5) {
+    animation-delay: 360ms;
+  }
+}
+
+/* Home hero entrance, CSS only and once on first paint: each .hero-step sets its own --step delay; nothing is hidden without animation. */
+.site .hero-step {
+  --reveal-from: translate3d(0, var(--reveal-distance), 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .site .hero-step {
+    animation: site-reveal 700ms var(--reveal-ease) var(--step, 0ms) backwards;
+  }
+}
+
+/* Typed headline: each letter fades in softly at its own delay (set inline), so the line writes itself from left to right. */
+@media (prefers-reduced-motion: no-preference) {
+  .site .type-char {
+    animation: type-in 600ms ease-out backwards;
+  }
+  /* Word by word: the words carry the scroll reveal, so their container skips its own fade. */
+  .site .type-words[data-revealed="animate"] {
+    animation: none;
+  }
+  .site [data-revealed="animate"] .type-word {
+    animation: type-in 700ms ease-out backwards;
+  }
+}
+
+@keyframes type-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+
+/* Booking and assessment photos: a horizontal mask opens while the image settles; large screens only, where they sit above the fold. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 1024px) {
+  .site .photo-reveal {
+    animation: photo-reveal 1100ms var(--reveal-ease) 150ms backwards;
+  }
+  .site .photo-reveal img {
+    animation: photo-settle 1200ms var(--reveal-ease) 150ms backwards;
+  }
+}
+
+/* A new form step slides in without replaying the page entrance. */
+@media (prefers-reduced-motion: no-preference) {
+  .site .step-in {
+    animation: step-in 280ms var(--reveal-ease) backwards;
+  }
+}
+
+@keyframes photo-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes photo-settle {
+  from {
+    transform: scale(1.05);
+  }
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+}
+
+@keyframes site-reveal {
+  from {
+    opacity: 0;
+    transform: var(--reveal-from);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.site) {
+    scroll-behavior: auto;
+  }
+
+  .site *,
+  .site *::before,
+  .site *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

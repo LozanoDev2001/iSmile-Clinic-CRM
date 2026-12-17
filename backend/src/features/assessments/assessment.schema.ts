@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ageFrom } from "@backend/config/clinic";
+import { CIVIL_STATUSES, SEXES } from "@backend/features/patients/patient.schema";
 
 export const CONDITION_OPTIONS = ["arthritis", "blood_disorder", "liver", "fainting", "artificial_joints", "stomach", "asthma", "diabetes", "epilepsy", "other", "none"] as const;
 export const INFECTIOUS_OPTIONS = ["std", "hiv", "hepatitis", "tb", "none"] as const;
@@ -7,6 +9,42 @@ export const SYMPTOM_OPTIONS = ["bleeding_gums", "bad_breath", "unpleasant_taste
 export const HABIT_OPTIONS = ["cheek_lip_biting", "snoring", "mouth_breathing", "grinding", "other", "none"] as const;
 export const SMOKE_DRINK_OPTIONS = ["smoking", "alcohol", "both"] as const;
 export const DATE_NOT_KNOWN = ["unknown", "never"] as const;
+
+export const CHILD_CONDITION_OPTIONS = ["heart", "hiv", "hepatitis", "fainting", "dizziness", "seizures", "behavior_learning", "other", "none"] as const;
+export const CHILD_HISTORY_OPTIONS = [
+  "diabetes",
+  "rheumatic_fever",
+  "epilepsy",
+  "asthma",
+  "kidney_infection",
+  "cerebral_palsy",
+  "liver",
+  "congenital",
+  "intellectual_disability",
+  "eyesight",
+  "cancer",
+  "infections",
+  "speech",
+  "hearing",
+  "other",
+  "none",
+] as const;
+export const BRUSHING_TIME_OPTIONS = ["rising", "after_eating", "bedtime", "other"] as const;
+export const FLUORIDE_OPTIONS = ["bottled_water", "vitamins", "rinse_gel", "toothpaste", "none"] as const;
+export const CHILD_HABIT_OPTIONS = ["snore", "grind", "restless_sleep", "breath_hold", "nightmares", "lip_biting", "thumb_sucking", "mouth_breathing", "nail_biting", "none"] as const;
+
+/** Patients up to this age answer the child form; older patients answer the adult form. */
+export const CHILD_MAX_AGE = 18;
+export const ASSESSMENT_FORMS = ["adult", "child"] as const;
+export type AssessmentForm = (typeof ASSESSMENT_FORMS)[number];
+export const asAssessmentForm = (value: unknown): AssessmentForm | null => ASSESSMENT_FORMS.find((f) => f === value) ?? null;
+
+/** The form a patient of this birth date answers; null when the date of birth is unknown. */
+export function formForBirthDate(dob: string | null): AssessmentForm | null {
+  const age = ageFrom(dob);
+  if (age === null) return null;
+  return age <= CHILD_MAX_AGE ? "child" : "adult";
+}
 
 export const ASSESSMENT_STATUSES = ["in_progress", "completed"] as const;
 export type AssessmentStatus = (typeof ASSESSMENT_STATUSES)[number];
@@ -42,6 +80,18 @@ const multi = <T extends readonly [string, ...string[]]>(options: T) =>
     .refine((v) => !v || !v.includes("none") || v.length === 1, "“None” can't be combined with other answers.")
     .transform((v) => (v ? [...new Set(v)] : v));
 
+const choice = <T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .union([z.enum(values), z.literal(""), z.null()])
+    .default(null)
+    .transform((v) => v || null);
+
+const dateOfBirth = z
+  .union([z.iso.date("Enter a valid date"), z.literal(""), z.null()])
+  .default(null)
+  .transform((v) => v || null)
+  .refine((v) => v === null || (v >= "1900-01-01" && new Date(`${v}T00:00:00Z`) <= new Date()), "Date of birth can't be in the future");
+
 /** International number stored as +<country code><number>, e.g. +639171234567. */
 const phone = z
   .string()
@@ -51,11 +101,18 @@ const phone = z
   .transform((v) => (v ? v.replace(/[\s()-]/g, "") : null))
   .refine((v) => v === null || /^\+[1-9]\d{6,14}$/.test(v), "Enter a valid phone number with its country code.");
 
-/** Every assessment field, flat. Allergy, medication and emergency fields are stored on the patient's existing records. */
+/** Every assessment field, flat. Personal, allergy, medication and emergency fields are stored on the patient's existing records. */
 const assessmentShape = z
   .object({
+    dob: dateOfBirth,
+    sex: choice(SEXES),
+    civilStatus: choice(CIVIL_STATUSES),
+    heightCm: text(10),
+    weightKg: text(10),
+    occupation: text(120),
+    address: text(255),
+
     emergencyName: text(120),
-    emergencyRelationship: text(60),
     emergencyMobile: phone,
     emergencyLandline: phone,
     landlineNotApplicable: z.boolean().default(false),
@@ -110,10 +167,43 @@ const assessmentShape = z
     habitsOther: text(300),
 
     comments: text(4000),
+
+    // Child form only.
+    gradeLevel: text(60),
+    school: text(120),
+    parentName: text(120),
+    parentProfession: text(120),
+    financiallyResponsible: text(120),
+    physician: text(200),
+    earlyIllness: yesNo,
+    earlyIllnessDetails: text(1000),
+    childConditions: multi(CHILD_CONDITION_OPTIONS),
+    childConditionsOther: text(300),
+    immunized: yesNo,
+    childHistory: multi(CHILD_HISTORY_OPTIONS),
+    childHistoryOther: text(300),
+    pregnancyProblems: yesNo,
+    pregnancyDetails: text(1000),
+    learningProblems: yesNo,
+    learningDetails: text(1000),
+    firstDentalVisit: yesNo,
+    oralTrauma: yesNo,
+    traumaDetails: text(1000),
+    toothache: yesNo,
+    breastFed: yesNo,
+    bottleAtSleep: yesNo,
+    sweets: yesNo,
+    brushingTimes: multi(BRUSHING_TIME_OPTIONS),
+    brushingOther: text(200),
+    fluorideSources: multi(FLUORIDE_OPTIONS),
+    childHabits: multi(CHILD_HABIT_OPTIONS),
+    cavities: yesNo,
+    localAnesthesia: yesNo,
+    teethConcern: text(500),
   });
 
 export const assessmentInputSchema = assessmentShape
-  .refine((v) => v.emergencyName || (!v.emergencyRelationship && !v.emergencyMobile && !v.emergencyLandline), {
+  .refine((v) => v.emergencyName || (!v.emergencyMobile && !v.emergencyLandline), {
     message: "Enter the emergency contact's name",
     path: ["emergencyName"],
   })
@@ -148,11 +238,23 @@ function clearStaleDetails(v: z.output<typeof assessmentShape>) {
     orthodonticDetails: ifYes(v.orthodontic, v.orthodonticDetails),
     unpleasantDetails: ifYes(v.unpleasantExperience, v.unpleasantDetails),
     habitsOther: ifOther(v.habits, v.habitsOther),
+    earlyIllnessDetails: ifYes(v.earlyIllness, v.earlyIllnessDetails),
+    childConditionsOther: ifOther(v.childConditions, v.childConditionsOther),
+    childHistoryOther: ifOther(v.childHistory, v.childHistoryOther),
+    pregnancyDetails: ifYes(v.pregnancyProblems, v.pregnancyDetails),
+    learningDetails: ifYes(v.learningProblems, v.learningDetails),
+    traumaDetails: ifYes(v.oralTrauma, v.traumaDetails),
+    brushingOther: ifOther(v.brushingTimes, v.brushingOther),
   };
 }
 
-/** Questions that must be answered before the assessment counts as completed; comments stay optional. */
-export const ASSESSMENT_REQUIRED = [
+/** Questions that must be answered before the adult assessment counts as completed; comments stay optional. */
+const ADULT_REQUIRED = [
+  "dob",
+  "sex",
+  "civilStatus",
+  "occupation",
+  "address",
   "emergencyName",
   "emergencyMobile",
   "emergencyLandline",
@@ -167,7 +269,6 @@ export const ASSESSMENT_REQUIRED = [
   "cardiovascular",
   "seriousIllness",
   "conditions",
-  "excessiveBleeding",
   "infectious",
   "cancer",
   "smokeOrDrink",
@@ -187,6 +288,47 @@ export const ASSESSMENT_REQUIRED = [
   "habits",
 ] as const satisfies readonly (keyof AssessmentValues)[];
 
+const CHILD_REQUIRED = [
+  "dob",
+  "sex",
+  "address",
+  "gradeLevel",
+  "school",
+  "parentName",
+  "parentProfession",
+  "financiallyResponsible",
+  "emergencyName",
+  "emergencyMobile",
+  "emergencyLandline",
+  "physician",
+  "takingMedication",
+  "hasAllergies",
+  "earlyIllness",
+  "childConditions",
+  "headaches",
+  "immunized",
+  "childHistory",
+  "pregnancyProblems",
+  "unpleasantExperience",
+  "learningProblems",
+  "reasonForVisit",
+  "firstDentalVisit",
+  "oralTrauma",
+  "toothache",
+  "breastFed",
+  "bottleAtSleep",
+  "sweets",
+  "brushingTimes",
+  "fluorideSources",
+  "flossTongue",
+  "childHabits",
+  "cavities",
+  "localAnesthesia",
+  "teethConcern",
+] as const satisfies readonly (keyof AssessmentValues)[];
+
+export const ASSESSMENT_REQUIRED: Record<AssessmentForm, readonly (keyof AssessmentValues)[]> = { adult: ADULT_REQUIRED, child: CHILD_REQUIRED };
+
 /** Follow-up fields required when their question is answered a certain way. */
 const REQUIRED_WHEN: { field: keyof AssessmentValues; when: (v: AssessmentValues) => boolean }[] = [
   { field: "medicationDetails", when: (v) => v.takingMedication === true },
@@ -195,14 +337,17 @@ const REQUIRED_WHEN: { field: keyof AssessmentValues; when: (v: AssessmentValues
   { field: "conditionsOther", when: (v) => !!v.conditions?.includes("other") },
   { field: "treatmentsOther", when: (v) => !!v.previousTreatments?.includes("other") },
   { field: "habitsOther", when: (v) => !!v.habits?.includes("other") },
+  { field: "childConditionsOther", when: (v) => !!v.childConditions?.includes("other") },
+  { field: "childHistoryOther", when: (v) => !!v.childHistory?.includes("other") },
+  { field: "brushingOther", when: (v) => !!v.brushingTimes?.includes("other") },
 ];
 
 const isEmpty = (value: unknown) => value === null || value === undefined || (Array.isArray(value) && value.length === 0);
 
 /** Field errors that stop the assessment being completed; empty when it can be. */
-export function missingForCompletion(v: AssessmentValues): Record<string, string[]> {
+export function missingForCompletion(v: AssessmentValues, form: AssessmentForm): Record<string, string[]> {
   const missing: Record<string, string[]> = {};
-  for (const key of ASSESSMENT_REQUIRED) {
+  for (const key of ASSESSMENT_REQUIRED[form]) {
     if (key === "emergencyLandline" && v.landlineNotApplicable) continue;
     if (isEmpty(v[key])) missing[key] = [key === "emergencyLandline" ? "Enter the landline or tick “No landline”." : REQUIRED];
   }
@@ -211,7 +356,7 @@ export function missingForCompletion(v: AssessmentValues): Record<string, string
 }
 
 /** Fields kept on the patient and guardian rows rather than in the assessment's answers. */
-const PROFILE_FIELDS = { emergencyName: true, emergencyRelationship: true, emergencyMobile: true, emergencyLandline: true, landlineNotApplicable: true, allergyDetails: true, medicationDetails: true } as const;
+const PROFILE_FIELDS = { dob: true, sex: true, civilStatus: true, occupation: true, address: true, emergencyName: true, emergencyMobile: true, emergencyLandline: true, landlineNotApplicable: true, allergyDetails: true, medicationDetails: true } as const;
 
 const storedAnswersSchema = assessmentShape.omit(PROFILE_FIELDS).partial();
 

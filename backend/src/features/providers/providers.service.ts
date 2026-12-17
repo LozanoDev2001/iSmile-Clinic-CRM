@@ -8,13 +8,13 @@ import { usersRepository } from "@backend/features/users/users.repository";
 import { assertClinicAccess, assertPermission, can, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
-import { mergeKeyedList, readKeyedList } from "@backend/lib/keyed-list";
+import { mergeKeyedList } from "@backend/lib/keyed-list";
+import { specialtiesFrom } from "./specialties";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import type { Prisma } from "@backend/generated/prisma/client";
 import { saveClinicalProfileSchema, specialtiesSchema } from "./providers.schema";
 import { providersRepository } from "./providers.repository";
 import {
-  DEFAULT_SPECIALTIES,
   type AffectedAppointment,
   type AssignableService,
   type ClinicalProfile,
@@ -29,9 +29,7 @@ type Upcoming = Awaited<ReturnType<typeof providersRepository.upcomingAppointmen
 
 // ─── Specialty list ─────────────────────────────────────────────────────────
 
-/** The clinic's specialty list from clinics.settings, or the starting list until one is saved. */
-export const specialtiesFrom = (settings: unknown): Specialty[] =>
-  readKeyedList((settings as { clinical?: { specialties?: unknown } } | null)?.clinical?.specialties, DEFAULT_SPECIALTIES);
+export { specialtiesFrom } from "./specialties";
 
 async function loadSpecialties(clinicId: string, tx: TransactionClient = prisma): Promise<Specialty[]> {
   const clinic = await settingsRepository.findClinicSettings(clinicId, tx);

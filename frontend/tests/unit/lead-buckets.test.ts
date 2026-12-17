@@ -4,7 +4,6 @@ import {
   formatRange,
   sumCounts,
   toBuckets,
-  weekStart,
 } from "@/features/dashboard/lead-buckets";
 
 const day = (date: string, total = 0, converted = 0, terminated = 0) => ({
@@ -23,20 +22,12 @@ function daysFrom(from: string, count: number) {
 }
 
 describe("granularityFor", () => {
-  it("shows days for 7D, weeks for 30D and 90D, months for long custom ranges", () => {
+  it("shows days for 7D, 30D, 90D and six-month ranges, months for longer custom ranges", () => {
     expect(granularityFor(7)).toBe("daily");
-    expect(granularityFor(30)).toBe("weekly");
-    expect(granularityFor(90)).toBe("weekly");
+    expect(granularityFor(30)).toBe("daily");
+    expect(granularityFor(90)).toBe("daily");
+    expect(granularityFor(186)).toBe("daily");
     expect(granularityFor(366)).toBe("monthly");
-  });
-});
-
-describe("weekStart", () => {
-  it("returns the Monday on or before the date", () => {
-    expect(weekStart("2026-12-07")).toBe("2026-12-07"); // Monday
-    expect(weekStart("2026-12-09")).toBe("2026-12-07"); // Wednesday
-    expect(weekStart("2026-12-13")).toBe("2026-12-07"); // Sunday
-    expect(weekStart("2027-01-01")).toBe("2026-12-28"); // across the year
   });
 });
 
@@ -48,17 +39,6 @@ describe("toBuckets", () => {
     expect(buckets).toHaveLength(30);
     expect(buckets[0]).toMatchObject({ from: "2026-11-10", to: "2026-11-10" });
     expect(buckets[29]).toMatchObject({ from: "2026-12-09", to: "2026-12-09" });
-  });
-
-  it("groups Monday weeks and clips partial weeks to the period", () => {
-    const buckets = toBuckets(thirtyDays, "weekly");
-    // 10 Nov 2026 is a Tuesday: the first week starts that day, not the Monday before.
-    expect(buckets[0]).toMatchObject({ from: "2026-11-10", to: "2026-11-15" });
-    expect(buckets[1]).toMatchObject({ from: "2026-11-16", to: "2026-11-22" });
-    expect(buckets[buckets.length - 1]).toMatchObject({
-      from: "2026-12-07",
-      to: "2026-12-09",
-    });
   });
 
   it("groups calendar months restricted to the period", () => {
@@ -73,13 +53,13 @@ describe("toBuckets", () => {
   it("never changes the period totals, whatever the grouping", () => {
     const days = daysFrom("2025-10-15", 120);
     const expected = sumCounts(days);
-    for (const granularity of ["daily", "weekly", "monthly"] as const) {
+    for (const granularity of ["daily", "monthly"] as const) {
       expect(sumCounts(toBuckets(days, granularity))).toEqual(expected);
     }
   });
 
   it("handles an empty period and a single day", () => {
-    expect(toBuckets([], "weekly")).toEqual([]);
+    expect(toBuckets([], "daily")).toEqual([]);
     expect(toBuckets([day("2026-12-09", 2, 1, 0)], "monthly")).toEqual([
       {
         from: "2026-12-09",

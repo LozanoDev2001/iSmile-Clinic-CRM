@@ -149,7 +149,7 @@ export function AppSidebar({
           <button
             type="button"
             aria-label="Close menu"
-            className="absolute inset-0 bg-[#0E2A47]/45"
+            className="motion-backdrop absolute inset-0 bg-[#0E2A47]/45"
             onClick={() => setMoreOpen(false)}
           />
           <div
@@ -157,7 +157,7 @@ export function AppSidebar({
             role="dialog"
             aria-modal="true"
             aria-label="Menu"
-            className="relative flex max-h-[80dvh] flex-col gap-3.5 overflow-y-auto rounded-t-[26px] bg-white px-4 pt-[18px] pb-[calc(18px+env(safe-area-inset-bottom))] text-[#0E2A47]"
+            className="motion-sheet relative flex max-h-[80dvh] flex-col gap-3.5 overflow-y-auto rounded-t-[26px] bg-white px-4 pt-[18px] pb-[calc(18px+env(safe-area-inset-bottom))] text-[#0E2A47]"
           >
             <div className="flex items-center gap-3">
               <StaffAvatar name={userName} photo={photo} className="size-11 text-[17px]" />

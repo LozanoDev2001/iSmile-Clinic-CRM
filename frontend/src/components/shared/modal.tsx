@@ -35,7 +35,7 @@ export function Modal({ open, onClose, title, description, children, footer, cla
         onClose();
       }}
       className={cn(
-        "m-auto w-[min(520px,calc(100vw-24px))] max-w-none overflow-hidden rounded-[24px] bg-[#F7F9FC] p-0 text-[#0E2A47] shadow-[0_24px_64px_rgba(14,42,71,0.28)] backdrop:bg-[#0E2A47]/40",
+        "motion-dialog m-auto w-[min(520px,calc(100vw-24px))] max-w-none overflow-hidden rounded-[24px] bg-[#F7F9FC] p-0 text-[#0E2A47] shadow-[0_24px_64px_rgba(14,42,71,0.28)] backdrop:bg-[#0E2A47]/40",
         className,
       )}
     >

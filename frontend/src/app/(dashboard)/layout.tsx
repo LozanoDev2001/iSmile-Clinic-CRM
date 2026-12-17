@@ -83,7 +83,7 @@ export default async function DashboardLayout({
             can(user, "crwdforce.read") ? miaStatus().connected : null
           }
         />
-        <main className="min-w-0 inbox:has-[[data-fills-viewport]]:flex inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:flex-1 inbox:has-[[data-fills-viewport]]:flex-col workspace:has-[[data-fills-viewport=workspace]]:flex workspace:has-[[data-fills-viewport=workspace]]:min-h-0 workspace:has-[[data-fills-viewport=workspace]]:flex-1 workspace:has-[[data-fills-viewport=workspace]]:flex-col">
+        <main className="motion-page min-w-0 inbox:has-[[data-fills-viewport]]:flex inbox:has-[[data-fills-viewport]]:min-h-0 inbox:has-[[data-fills-viewport]]:flex-1 inbox:has-[[data-fills-viewport]]:flex-col workspace:has-[[data-fills-viewport=workspace]]:flex workspace:has-[[data-fills-viewport=workspace]]:min-h-0 workspace:has-[[data-fills-viewport=workspace]]:flex-1 workspace:has-[[data-fills-viewport=workspace]]:flex-col">
           {children}
         </main>
       </div>

@@ -35,7 +35,7 @@ function Panel({ id, onClose }: { id: string; onClose: () => void }) {
     <section
       id={id}
       aria-label="Notifications"
-      className="fixed top-[72px] right-3 z-[70] flex max-h-[min(640px,calc(100dvh-96px))] w-[400px] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-[20px] bg-white p-4 text-[#0E2A47] shadow-[0_18px_50px_rgba(14,42,71,.25)] sm:top-[82px] sm:right-4"
+      className="motion-pop fixed top-[72px] right-3 z-[70] flex max-h-[min(640px,calc(100dvh-96px))] w-[400px] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-[20px] bg-white p-4 text-[#0E2A47] shadow-[0_18px_50px_rgba(14,42,71,.25)] sm:top-[82px] sm:right-4"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[15px] font-semibold">

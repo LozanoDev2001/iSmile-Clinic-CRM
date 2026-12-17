@@ -8,25 +8,10 @@ import { StaffAvatar } from "@/components/shared/staff-avatar";
 import { primaryButtonClass } from "@/components/forms/styles";
 import { updateProfilePhotoAction } from "@backend/features/auth/auth.controller";
 import { callAction } from "@/lib/call-action";
+import { toPortraitJpeg } from "@/features/auth/lib/portrait-photo";
 
-const PHOTO_SIZE = 192;
-const JPEG_QUALITY = 0.85;
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-/** Centre-crops the image to a square and shrinks it to a small JPEG data URL. */
-async function toSmallJpeg(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = PHOTO_SIZE;
-  canvas.height = PHOTO_SIZE;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas is not available in this browser.");
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
-}
 
 interface ProfilePhotoTriggerProps {
   name: string;
@@ -65,7 +50,7 @@ function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: str
     if (!ACCEPTED_TYPES.includes(file.type)) return setError("Choose a JPEG, PNG or WebP photo.");
     if (file.size > MAX_SOURCE_BYTES) return setError("That photo is over 15 MB. Choose a smaller one.");
     try {
-      setDraft(await toSmallJpeg(file));
+      setDraft(await toPortraitJpeg(file));
     } catch {
       setError("This photo could not be read. Try another one.");
     }

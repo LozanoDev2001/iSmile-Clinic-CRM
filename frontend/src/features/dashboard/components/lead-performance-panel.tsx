@@ -147,8 +147,6 @@ function axisLabel(
 
 function tooltipTitle(bucket: LeadBucket, granularity: Granularity) {
   if (granularity === "daily") return fullDay.format(asDate(bucket.from));
-  if (granularity === "weekly")
-    return `Week · ${formatRange(bucket.from, bucket.to)}`;
   return longMonthYear.format(asDate(bucket.from));
 }
 

@@ -17,6 +17,7 @@ import { CALL_RESULT_LABELS, formatLeadTime, nextStep, sourceColor, treatmentNam
 import { TreatmentSelector } from "@/components/shared/treatment-selector";
 import { BILLING_ENABLED } from "@backend/config/features";
 import { callAction, firstErrorMessage } from "@/lib/call-action";
+import { LeadAssessmentAnswers } from "./lead-assessment";
 
 // Pipeline moves offered in "Move this lead to"; the treatment is changed from Lead information instead.
 type ActionType = Exclude<LeadActionInput["type"], "set_services">;
@@ -174,10 +175,12 @@ interface LeadPanelProps {
   /** May open patient records, so a won lead can continue there. */
   canOpenPatients: boolean;
   canBook: boolean;
+  /** May read health information, including an assessment sent from the website. */
+  canReadMedical: boolean;
   closeHref: string;
 }
 
-export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBook, closeHref }: LeadPanelProps) {
+export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBook, canReadMedical, closeHref }: LeadPanelProps) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [pending, startTransition] = useTransition();
@@ -559,9 +562,19 @@ export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBoo
           <section aria-label={`What came in from ${source}`} className={cn(card, "gap-2.5")}>
             <h3 className="text-[15px] font-medium">What came in from {source}</h3>
             <span className="text-xs text-[#5E6B7E]">{treatmentNames(l, "Treatment not set")}</span>
-            <blockquote className="rounded-r-[14px] border-l-[3px] bg-[#F4F6F9] px-3.5 py-2.5 text-sm leading-[1.5]" style={{ borderLeftColor: sourceColor(l.source?.name) }}>
+            <blockquote className="rounded-r-[14px] border-l-[3px] bg-[#F4F6F9] px-3.5 py-2.5 text-sm leading-[1.5] whitespace-pre-line" style={{ borderLeftColor: sourceColor(l.source?.name) }}>
               “{l.message}”
             </blockquote>
+          </section>
+        ) : null}
+
+        {l.assessmentSubmittedAt ? (
+          <section aria-label="Initial assessment" className={cn(card, "gap-2.5")}>
+            <h3 className="text-[15px] font-medium">Initial assessment</h3>
+            <span className="text-xs text-[#5E6B7E]">
+              Sent from the website {whenLabel(l.assessmentSubmittedAt)} · becomes the patient&apos;s Initial Assessment when they are booked or won
+            </span>
+            {canReadMedical ? <LeadAssessmentAnswers leadId={l.id} /> : <p className="text-sm text-[#5E6B7E]">Only staff with access to medical details can read the answers.</p>}
           </section>
         ) : null}
 
@@ -572,7 +585,7 @@ export function LeadPanel({ lead: l, options, canUpdate, canOpenPatients, canBoo
               <li key={a.id} className="flex gap-2.5 border-b border-[#EDF0F4] py-[7px] last:border-b-0">
                 <span className={cn("mt-[5px] size-[9px] shrink-0 rounded-full", ACTIVITY_DOT[a.type] ?? "bg-[#7A8BA3]")} aria-hidden />
                 <span className="flex flex-col gap-0.5">
-                  <span className="text-[13px] leading-[1.45]">{a.content}</span>
+                  <span className="text-[13px] leading-[1.45] whitespace-pre-line">{a.content}</span>
                   <span className="text-[11px] text-[#5E6B7E]">
                     {whenLabel(a.occurredAt)}
                     {a.actorName ? ` · ${a.actorName}` : ""}

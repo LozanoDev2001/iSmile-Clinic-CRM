@@ -7,4 +7,4 @@ export const selectClass =
 export const fieldLabelsClass =
   "[&_[data-slot=field-label]]:text-sm [&_[data-slot=field-label]]:font-normal [&_[data-slot=field-label]]:text-[#46566B]";
 
-export const primaryButtonClass = "fill-orange h-12 rounded-full px-6 text-[15px] font-medium text-[#0E2A47] hover:brightness-105";
+export const primaryButtonClass = "motion-press fill-orange h-12 rounded-full px-6 text-[15px] font-medium text-[#0E2A47] hover:brightness-105";

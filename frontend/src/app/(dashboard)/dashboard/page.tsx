@@ -45,6 +45,9 @@ import { getClinicKpis, getDashboardClinicName, getLeadPerformance, getOwnerMont
 import { getPatientStats } from "@backend/features/patients/patients.service";
 import { getTeamOverview } from "@backend/features/users/team.service";
 import { can, requirePageUser } from "@backend/lib/authorization";
+import { getRecentActivity } from "@backend/features/activity/activity.service";
+import { logger } from "@backend/lib/logging/logger";
+import { RecentActivityPanel } from "@/features/activity/components/recent-activity-panel";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -150,9 +153,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const canPatients = can(user, "patients.read");
   const canTeam = ownerView && can(user, "users.read");
   const canLeadChart = ownerView && can(user, "leads.read");
+  const canActivity = ownerView && can(user, "audit.read");
 
   const showsKpis = ownerView || can(user, "dashboards.frontdesk");
-  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName] = await Promise.all([
+  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName, recentActivity] = await Promise.all([
     canPatients ? getPatientStats(user, monthStart) : null,
     canTeam ? getTeamOverview(user) : null,
     getMyPhoto(user),
@@ -161,6 +165,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     canBilling ? getBillingOverview(user) : null,
     canLeadChart ? getLeadPerformance(user, kpiQuery) : null,
     showsKpis ? getDashboardClinicName(user) : "",
+    // A failed feed shows its own message instead of failing the whole dashboard.
+    canActivity
+      ? getRecentActivity(user).catch((error: unknown) => {
+          logger.error("Recent activity could not be loaded", { error });
+          return null;
+        })
+      : undefined,
   ]);
   const activeTeam = team?.members.filter((member) => member.status !== "DEACTIVATED") ?? [];
   const displayName = greetingName(user.name);
@@ -389,6 +400,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       ) : (
         <RoleDashboards user={user} isoDate={isoDate} schedule={{ view: sview, date: sdate }} />
       )}
+
+      {canActivity ? <RecentActivityPanel data={recentActivity ?? null} canViewTeam={can(user, "users.read")} /> : null}
 
       {ownerView && can(user, "reports.read") ? (
         <section aria-label="Owner reports" className="flex flex-col gap-3 print:hidden">
