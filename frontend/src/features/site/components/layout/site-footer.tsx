@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { PublicSiteData } from "@backend/features/public-site/public-site.types";
@@ -9,6 +10,7 @@ import { Logo } from "./logo";
 import { NAV_ITEMS } from "./nav-items";
 
 const MAX_FOOTER_CATEGORIES = 6;
+const CRWD_URL = "https://www.facebook.com/profile.php?id=61593865803158";
 const LEGAL_LINKS = [
   { href: "/privacy", label: "Privacy Policy" },
   { href: "/terms", label: "Terms & Conditions" },
@@ -113,8 +115,11 @@ export function SiteFooter({ site }: { site: PublicSiteData }) {
         </div>
 
         <div className="mt-20 flex flex-col gap-4 border-t border-white/20 pt-6 text-sm text-white/50 md:flex-row md:items-center md:justify-between">
-          <p>
-            © {new Date().getFullYear()} {clinic.name}
+          <p className="flex items-center gap-2">
+            Designed &amp; Developed by
+            <a href={CRWD_URL} target="_blank" rel="noopener noreferrer" aria-label="crwd on Facebook">
+              <Image src="/brand/crwd-logo-trimmed.png" alt="crwd" width={3430} height={869} unoptimized className="h-5 w-auto" />
+            </a>
           </p>
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             {LEGAL_LINKS.map((l) => (
