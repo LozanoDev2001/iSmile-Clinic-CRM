@@ -100,7 +100,7 @@ describe("getCooReport", () => {
     ]);
   });
 
-  it("compares sources with the other month and follows the top platforms through to treatment", async () => {
+  it("compares sources with the other month and follows Website, Meta and Walk-in through to treatment", async () => {
     const r = await getCooReport(owner, { month: "2026-10" });
     expect(r.sources).toEqual([
       { label: "Facebook", current: 3, previous: 1 },
@@ -111,7 +111,8 @@ describe("getCooReport", () => {
       { label: "Pasig", value: 3 },
       { label: "Not recorded", value: 1 },
     ]);
-    expect(r.funnels[0]).toEqual({ source: "Facebook", leads: 3, contacted: 2, booked: 1, treated: 1 });
+    expect(r.funnels.map((f) => f.source)).toEqual(["Website", "Meta", "Walk-in"]);
+    expect(r.funnels[1]).toEqual({ source: "Meta", leads: 3, contacted: 2, booked: 1, treated: 1 });
   });
 
   it("totals the Front Desk Academy drills by staff and unit", async () => {

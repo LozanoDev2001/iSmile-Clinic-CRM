@@ -74,7 +74,7 @@ export const crwdforceRepository = {
   draftsSince(clinicId: string, from: Date) {
     return prisma.miaDraft.findMany({
       where: { clinicId, createdAt: { gte: from } },
-      select: { status: true, handover: true },
+      select: { status: true, handover: true, intent: true },
     });
   },
 };

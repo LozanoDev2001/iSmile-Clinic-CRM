@@ -37,6 +37,7 @@ import {
   DEFAULT_MIA_SETTINGS,
   type CrwdforceConsole,
   type MiaDraft,
+  type MiaMonth,
   type MiaSettings,
   type MiaSettingsInput,
   type MiaSetup,
@@ -287,6 +288,21 @@ export async function getCrwdforceConsole(
       used: today.filter((d) => d.status === "used").length,
       handovers: today.filter((d) => d.handover).length,
     },
+  };
+}
+
+export async function getMiaMonth(
+  user: AuthUser,
+  monthStart: Date,
+): Promise<MiaMonth> {
+  assertPermission(user, "crwdforce.read");
+  const drafts = await crwdforceRepository.draftsSince(user.clinicId, monthStart);
+  return {
+    connected: isMiaConnected(),
+    drafted: drafts.length,
+    used: drafts.filter((d) => d.status === "used").length,
+    bookingRequests: drafts.filter((d) => d.intent === "booking").length,
+    handovers: drafts.filter((d) => d.handover).length,
   };
 }
 

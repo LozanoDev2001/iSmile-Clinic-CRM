@@ -37,7 +37,7 @@ import { fullPeso, greetingName, percentChange } from "@/features/dashboard/form
 import { ChatFab } from "@/features/dashboard/components/chat-fab";
 import { DentistGreetingLine } from "@/features/dashboard/components/dentist-dashboard";
 import { AutoRefresh } from "@/features/dashboard/components/live";
-import { miaStatus } from "@backend/features/crwdforce/crwdforce.service";
+import { getMiaMonth, miaStatus } from "@backend/features/crwdforce/crwdforce.service";
 import { ApprovalsPanel } from "@/features/dashboard/components/approvals-panel";
 import { RoleDashboards } from "@/features/dashboard/components/role-dashboards";
 import { getBillingOverview } from "@backend/features/billing/billing.service";
@@ -103,28 +103,47 @@ function greeting(hour: number) {
 
 const REPORTS = [
   {
-    group: "Monthly",
-    title: "Owner’s monthly summary",
-    desc: "Revenue, profit, cash, unpaid balances and team on two pages.",
+    group: "Overview",
+    title: "Clinic overview",
+    desc: "New patients by source, who booked the appointments and chair use, compared with the period before.",
     href: "/reports",
-    cta: "Open in Reports",
+    cta: "Open report",
     dark: true,
-    money: true,
+  },
+  {
+    group: "Monthly",
+    title: "Monthly COO report",
+    desc: "Lead conversion, platforms and patient cities, month over month.",
+    href: "/reports?tab=coo",
+    cta: "Open report",
+  },
+  {
+    group: "Growth",
+    title: "Patient analytics",
+    desc: "Trends and breakdowns from the leads and patient records.",
+    href: "/reports?tab=analytics",
+    cta: "Open report",
+  },
+  {
+    group: "Services",
+    title: "Services report",
+    desc: "Bookings by service, category and dentist for each month.",
+    href: "/reports?tab=services",
+    cta: "Open report",
+  },
+  {
+    group: "Mia",
+    title: "crwdForce consultant",
+    desc: "Mia’s review of patient intake, conversion and the front desk.",
+    href: "/reports?tab=consultant",
+    cta: "Open report",
   },
   {
     group: "Sales",
     title: "Monthly sales report",
     desc: "Every sales invoice for the month, with totals by dentist, payer and payment method.",
-    href: "/reports",
-    cta: "Open in Reports",
-    money: true,
-  },
-  {
-    group: "Team",
-    title: "Dentist production and fees",
-    desc: "Visits, revenue and professional fees per dentist.",
-    href: "/reports",
-    cta: "Open in Reports",
+    href: "/reports?tab=sales",
+    cta: "Open report",
     money: true,
   },
   {
@@ -134,13 +153,6 @@ const REPORTS = [
     href: "/billing",
     cta: "Open in Billing",
     money: true,
-  },
-  {
-    group: "Growth",
-    title: "Leads and new patients",
-    desc: "Leads by platform, how many were won, and why others were terminated.",
-    href: "/leads",
-    cta: "Open in Leads",
   },
 ];
 
@@ -156,9 +168,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const canLeadChart = ownerView && can(user, "leads.read");
   const canActivity = ownerView && can(user, "audit.read");
   const canGeography = ownerView && canPatients;
+  const canMia = ownerView && can(user, "crwdforce.read");
 
   const showsKpis = ownerView || can(user, "dashboards.frontdesk");
-  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName, recentActivity, geography] = await Promise.all([
+  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName, recentActivity, geography, mia] = await Promise.all([
     canPatients ? getPatientStats(user, monthStart) : null,
     canTeam ? getTeamOverview(user) : null,
     getMyPhoto(user),
@@ -175,6 +188,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         })
       : undefined,
     canGeography ? getPatientGeography(user, kpiQuery) : null,
+    canMia ? getMiaMonth(user, monthStart) : null,
   ]);
   const activeTeam = team?.members.filter((member) => member.status !== "DEACTIVATED") ?? [];
   const displayName = greetingName(user.name);
@@ -328,8 +342,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </Panel>
             ) : null}
           </div>
-
-          {geography ? <PatientGeographyPanel data={geography} /> : null}
         </div>
 
         <div className="flex max-w-full min-w-0 flex-[1_1_320px] flex-col gap-4 max-[720px]:gap-3">
@@ -380,10 +392,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </section>
           ) : null}
 
-          {ownerView && can(user, "crwdforce.read") ? (
+          {mia ? (
             <section
               aria-label="Mia this month"
-              className="card-amber report-enter flex grow flex-col gap-2 rounded-[22px] px-5 py-[18px] text-[#0E2A47] max-[720px]:rounded-[20px] max-[720px]:p-4"
+              className="card-amber report-enter flex flex-col gap-2 rounded-[22px] px-5 py-[18px] text-[#0E2A47] max-[720px]:rounded-[20px] max-[720px]:p-4"
             >
               <div className="flex items-center justify-between">
                 <span className="text-sm">Mia this month</span>
@@ -393,11 +405,40 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   className="bg-white text-[#0E2A47]"
                 />
               </div>
-              <span className="text-[30px] leading-tight max-[720px]:text-[21px]">Not connected</span>
-              <span className="text-xs leading-normal">
-                Bookings made by Mia, the AI receptionist, will show here
-                once she is connected.
-              </span>
+              {mia.drafted > 0 ? (
+                <>
+                  <span className="text-[30px] leading-tight tabular-nums max-[720px]:text-[21px]">
+                    {mia.drafted} {mia.drafted === 1 ? "reply" : "replies"}
+                  </span>
+                  <span className="text-xs leading-normal">
+                    Drafted by Mia, the AI receptionist, in {monthName}
+                  </span>
+                  {[
+                    { label: "Used by staff", value: mia.used },
+                    { label: "Booking requests", value: mia.bookingRequests },
+                    { label: "Handed to staff", value: mia.handovers },
+                  ].map((row) => (
+                    <div
+                      key={row.label}
+                      className="flex justify-between border-t border-[#0E2A47]/15 pt-2 text-[13px]"
+                    >
+                      <span>{row.label}</span>
+                      <span className="tabular-nums">{row.value}</span>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <span className="text-[30px] leading-tight max-[720px]:text-[21px]">
+                    {mia.connected ? "No replies yet" : "Not connected"}
+                  </span>
+                  <span className="text-xs leading-normal">
+                    {mia.connected
+                      ? `Replies Mia drafts in ${monthName} will show here.`
+                      : "Replies drafted by Mia, the AI receptionist, will show here once she is connected."}
+                  </span>
+                </>
+              )}
             </section>
           ) : null}
         </div>
@@ -406,6 +447,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <RoleDashboards user={user} isoDate={isoDate} schedule={{ view: sview, date: sdate }} />
       )}
 
+      {geography ? <PatientGeographyPanel data={geography} /> : null}
+
       {canActivity ? <RecentActivityPanel data={recentActivity ?? null} canViewTeam={can(user, "users.read")} /> : null}
 
       {ownerView && can(user, "reports.read") ? (
@@ -413,8 +456,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-xl font-medium max-[720px]:text-base">Owner reports</h2>
             <span className="text-xs text-[#5E6B7E]">
-              The reports that matter for running the clinic · preview, print or
-              download as PDF once each module is live
+              The reports that matter for running the clinic · open one to
+              preview, print or download it as PDF
             </span>
           </div>
           <div className="report-stagger grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3 max-[720px]:grid-cols-1 max-[720px]:gap-2.5">

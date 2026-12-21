@@ -217,7 +217,7 @@ function Chart({
   };
 
   return (
-    <div className="relative h-[260px] min-w-0 max-[720px]:h-[220px]">
+    <div className="relative min-h-[260px] min-w-0 grow max-[720px]:min-h-[220px]">
       <span
         className="absolute top-[calc(50%-11px)] left-0 -translate-x-[38%] -translate-y-1/2 -rotate-90 text-[11px] whitespace-nowrap text-[#5E6B7E]"
         aria-hidden

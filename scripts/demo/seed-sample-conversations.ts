@@ -22,7 +22,7 @@ interface Sample {
   sender: string;
   lines: Line[];
   status?: "open" | "done";
-  draft?: { reply: string; summary: string; intent: string; nextStep: string; handover?: string };
+  draft?: { reply: string; summary: string; intent: string; nextStep: string; handover?: string; decision?: "used" | "dismissed" };
 }
 
 const SAMPLES: Sample[] = [
@@ -141,6 +141,80 @@ const SAMPLES: Sample[] = [
     ],
     status: "done",
   },
+  {
+    name: "Camille Navarro", phone: "+63 927 555 0821", channel: "messenger", sender: "frontdesk@ismile.test",
+    lines: [
+      ["in", 24500, "Hi! Can I book a cleaning for next Monday morning?"],
+      ["out", 24490, "Booked! Monday at 9:00 AM with Dr. Ana Reyes. See you then, Camille!"],
+    ],
+    status: "done",
+    draft: { reply: "Booked! Monday at 9:00 AM with Dr. Ana Reyes. See you then, Camille!", summary: "Booked a Monday morning cleaning", intent: "booking", nextStep: "book", decision: "used" },
+  },
+  {
+    name: "Rafael Gutierrez", phone: "+63 928 555 0822", channel: "viber", sender: "frontdesk2@ismile.test",
+    lines: [
+      ["in", 21000, "Good morning. I can't make it on Thursday. Can we move my check-up?"],
+      ["out", 20990, "Good morning, Rafael! Moved to Saturday at 10:30 AM. We'll send a reminder the day before."],
+    ],
+    status: "done",
+    draft: { reply: "Good morning, Rafael! Moved to Saturday at 10:30 AM. We'll send a reminder the day before.", summary: "Moved Thursday check-up to Saturday 10:30 AM", intent: "reschedule", nextStep: "reschedule", decision: "used" },
+  },
+  {
+    name: "Andrea Ocampo", phone: "+63 929 555 0823", channel: "whatsapp", sender: "frontdesk@ismile.test",
+    lines: [
+      ["in", 17300, "Hi, what time do you open on Sundays?"],
+      ["out", 17290, "Hi Andrea! We're closed on Sundays, but open Saturday from 9 AM to 3 PM."],
+    ],
+    status: "done",
+    draft: { reply: "Hi Andrea! We're closed on Sundays, but open Saturday from 9 AM to 3 PM.", summary: "Asked about Sunday hours", intent: "hours_location", nextStep: "none", decision: "used" },
+  },
+  {
+    name: "Miguel Santos", phone: "+63 930 555 0824", channel: "instagram", sender: "frontdesk2@ismile.test",
+    lines: [
+      ["in", 14200, "Hello! I'd like to book a whitening consultation for my wife and me."],
+      ["out", 14190, "Hello Miguel! We've booked you both for Wednesday at 4:00 PM with Dr. Ana Reyes."],
+    ],
+    status: "done",
+    draft: { reply: "Hello Miguel! We've booked you both for Wednesday at 4:00 PM with Dr. Ana Reyes.", summary: "Booked two whitening consultations for a couple", intent: "booking", nextStep: "book", decision: "used" },
+  },
+  {
+    name: "Patricia Lim", phone: "+63 931 555 0825", channel: "sms", sender: "frontdesk@ismile.test",
+    lines: [
+      ["in", 11500, "I need to cancel tomorrow's appointment, sorry."],
+      ["out", 11480, "No problem, Patricia. It's cancelled. Just message us when you'd like to rebook."],
+    ],
+    status: "done",
+    draft: { reply: "Noted, Patricia. Would you like to move it to another day this week instead?", summary: "Patient cancelled tomorrow's appointment", intent: "cancellation", nextStep: "reschedule", decision: "dismissed" },
+  },
+  {
+    name: "Daniel Bautista", phone: "+63 932 555 0826", channel: "messenger", sender: "frontdesk2@ismile.test",
+    lines: [
+      ["in", 8600, "My filling fell out while eating. It doesn't hurt but there's a gap."],
+      ["out", 8590, "Thanks for letting us know, Daniel. Our front desk will call you shortly to find the earliest slot."],
+    ],
+    status: "done",
+    draft: { reply: "Thanks for letting us know, Daniel. Our front desk will call you shortly to find the earliest slot.", summary: "Lost filling, no pain; needs a repair visit soon", intent: "emergency", nextStep: "handover", handover: "Lost filling: a person should call and book the earliest repair slot.", decision: "used" },
+  },
+  {
+    name: "Sofia Ramirez", phone: "+63 933 555 0827", channel: "email", sender: "frontdesk@ismile.test",
+    lines: [
+      ["in", 5200, "Hello, is it safe to have a cleaning while pregnant?"],
+      ["out", 5150, "Hi Sofia! Yes, cleanings are safe and recommended during pregnancy. Please let the dentist know how far along you are. Shall we book one?"],
+      ["in", 5100, "Yes, next week please."],
+      ["out", 5090, "Booked for next Tuesday at 11:00 AM with Dr. Ana Reyes."],
+    ],
+    status: "done",
+    draft: { reply: "Booked for next Tuesday at 11:00 AM with Dr. Ana Reyes.", summary: "Pregnant patient booked a routine cleaning", intent: "booking", nextStep: "book", decision: "used" },
+  },
+  {
+    name: "Nathan Cruz", phone: "+63 934 555 0828", channel: "viber", sender: "frontdesk2@ismile.test",
+    lines: [
+      ["in", 2600, "I waited 40 minutes past my appointment time yesterday. Not happy."],
+      ["out", 2580, "We're very sorry, Nathan. Our clinic manager will call you today to make it right."],
+    ],
+    status: "done",
+    draft: { reply: "We're very sorry, Nathan. Our clinic manager will call you today to make it right.", summary: "Complaint about a long wait yesterday", intent: "complaint", nextStep: "handover", handover: "Complaint about waiting time: the clinic manager should call.", decision: "used" },
+  },
 ];
 
 const emailOf = (name: string) => `${name.toLowerCase().replace(/[^a-z]+/g, ".")}${MARKER_DOMAIN}`;
@@ -184,10 +258,13 @@ async function add() {
         select: { id: true },
       });
       if (!s.draft) return;
+      // Mia drafts in answer to the patient's latest message.
+      const draftAt = [...messages].reverse().find((m) => m.direction === "in")?.sentAt ?? messages[messages.length - 1].sentAt;
       await tx.miaDraft.create({
         data: {
           clinicId: CLINIC_ID, conversationId: conversation.id, reply: s.draft.reply, summary: s.draft.summary, intent: s.draft.intent, nextStep: s.draft.nextStep,
-          handover: !!s.draft.handover, handoverReason: s.draft.handover ?? null, status: "pending", model: "sample", createdAt: messages[messages.length - 1].sentAt,
+          handover: !!s.draft.handover, handoverReason: s.draft.handover ?? null, status: s.draft.decision ?? "pending", model: "sample", createdAt: draftAt,
+          decidedAt: s.draft.decision ? draftAt : null,
         },
       });
     });

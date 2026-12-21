@@ -62,6 +62,15 @@ export interface CrwdforceConsole {
   today: { chats: number; waiting: number; used: number; handovers: number };
 }
 
+/** Mia's drafts since the start of the clinic month, for the owner dashboard. */
+export interface MiaMonth {
+  connected: boolean;
+  drafted: number;
+  used: number;
+  bookingRequests: number;
+  handovers: number;
+}
+
 /** Something Mia draws on, with how current it is. */
 export interface MiaSource {
   title: string;

@@ -21,7 +21,12 @@ const COO_KPIS: Record<CooKpiKey, Pick<CooKpi, "label" | "better" | "format">> =
   referrals: { label: "Patient referrals", better: "up", format: "count" },
 };
 const MONTHS_SHOWN = 3;
-const FUNNELS_SHOWN = 3;
+// The platforms the COO follows through to treatment; Meta is the Facebook Page (with Messenger), Instagram and WhatsApp.
+const FUNNEL_PLATFORMS = [
+  { label: "Website", sources: ["website"] },
+  { label: "Meta", sources: ["facebook", "messenger", "instagram", "whatsapp"] },
+  { label: "Walk-in", sources: ["walk-in"] },
+];
 const REFERRAL_SOURCE = /referr/i;
 const SAFETY_TOPIC = "Safety and privacy";
 const UNKNOWN_SOURCE = "Unknown platform";
@@ -83,12 +88,10 @@ function scorecard(now: MonthFigures, before: MonthFigures): CooKpi[] {
 }
 
 function funnels(leads: LeadRow[]): CooFunnel[] {
-  return tally(leads.map(sourceOf))
-    .slice(0, FUNNELS_SHOWN)
-    .map(({ label }) => {
-      const mine = leads.filter((l) => sourceOf(l) === label);
-      return { source: label, leads: mine.length, contacted: mine.filter(reached).length, booked: mine.filter(booked).length, treated: mine.filter((l) => l.appointment?.status === "completed").length };
-    });
+  return FUNNEL_PLATFORMS.map(({ label, sources }) => {
+    const mine = leads.filter((l) => sources.includes(sourceOf(l).toLowerCase()));
+    return { source: label, leads: mine.length, contacted: mine.filter(reached).length, booked: mine.filter(booked).length, treated: mine.filter((l) => l.appointment?.status === "completed").length };
+  });
 }
 
 async function training(clinicId: string, month: string): Promise<CooReport["training"]> {
