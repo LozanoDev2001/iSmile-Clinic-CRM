@@ -61,16 +61,22 @@ function replaceCheckerboard(ctx: CanvasRenderingContext2D, image: ImageData, si
   ctx.putImageData(image, 0, 0);
 }
 
-// Centre-crops to a square JPEG large enough for the website's portraits, adding a background when the photo has none.
-export async function toPortraitJpeg(file: Blob): Promise<string> {
+/** A square region of the source image, in source pixels. */
+export interface SquareCrop {
+  x: number;
+  y: number;
+  side: number;
+}
+
+// Crops the chosen square to a JPEG large enough for the website's portraits, adding a background when the photo has none.
+export async function toPortraitJpeg(file: Blob, crop: SquareCrop): Promise<string> {
   const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
   const canvas = document.createElement("canvas");
   canvas.width = PHOTO_SIZE;
   canvas.height = PHOTO_SIZE;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas is not available in this browser.");
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+  ctx.drawImage(bitmap, crop.x, crop.y, crop.side, crop.side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
   bitmap.close();
 
   const image = ctx.getImageData(0, 0, PHOTO_SIZE, PHOTO_SIZE);

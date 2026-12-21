@@ -8,7 +8,8 @@ import { StaffAvatar } from "@/components/shared/staff-avatar";
 import { primaryButtonClass } from "@/components/forms/styles";
 import { updateProfilePhotoAction } from "@backend/features/auth/auth.controller";
 import { callAction } from "@/lib/call-action";
-import { toPortraitJpeg } from "@/features/auth/lib/portrait-photo";
+import { toPortraitJpeg, type SquareCrop } from "@/features/auth/lib/portrait-photo";
+import { PhotoCropper } from "./photo-cropper";
 
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -36,7 +37,8 @@ export function ProfilePhotoTrigger({ name, photo, className, children }: Profil
 function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: string | null; onClose: () => void }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<string | null>(photo);
+  const [source, setSource] = useState<{ file: File; url: string } | null>(null);
+  const [crop, setCrop] = useState<SquareCrop | null>(null);
   const [error, setError] = useState("");
   const [saving, startSaving] = useTransition();
 
@@ -44,29 +46,46 @@ function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: str
     dialogRef.current?.showModal();
   }, []);
 
-  const pick = async (file: File | undefined) => {
+  useEffect(() => (source ? () => URL.revokeObjectURL(source.url) : undefined), [source]);
+
+  const pick = (file: File | undefined) => {
     setError("");
     if (!file) return;
     if (!ACCEPTED_TYPES.includes(file.type)) return setError("Choose a JPEG, PNG or WebP photo.");
     if (file.size > MAX_SOURCE_BYTES) return setError("That photo is over 15 MB. Choose a smaller one.");
-    try {
-      setDraft(await toPortraitJpeg(file));
-    } catch {
-      setError("This photo could not be read. Try another one.");
-    }
+    setCrop(null);
+    setSource({ file, url: URL.createObjectURL(file) });
   };
 
-  const save = (next: string | null) =>
+  const unreadable = () => {
+    setSource(null);
+    setError("This photo could not be read. Try another one.");
+  };
+
+  const persist = async (next: string | null) => {
+    const result = await callAction(() => updateProfilePhotoAction({ photo: next }));
+    if (!result.success) {
+      setError(result.error.message);
+      return;
+    }
+    toast.success(result.message ?? "Saved.");
+    dialogRef.current?.close();
+    router.refresh();
+  };
+
+  const saveCrop = () =>
     startSaving(async () => {
-      const result = await callAction(() => updateProfilePhotoAction({ photo: next }));
-      if (!result.success) {
-        setError(result.error.message);
-        return;
+      if (!source || !crop) return;
+      let jpeg: string;
+      try {
+        jpeg = await toPortraitJpeg(source.file, crop);
+      } catch {
+        return unreadable();
       }
-      toast.success(result.message ?? "Saved.");
-      dialogRef.current?.close();
-      router.refresh();
+      await persist(jpeg);
     });
+
+  const remove = () => startSaving(() => persist(null));
 
   return (
     <dialog
@@ -92,11 +111,23 @@ function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: str
         </div>
 
         <div className="flex flex-col items-center gap-4">
-          <StaffAvatar name={name} photo={draft} className="size-32 text-4xl" />
+          {source ? (
+            <PhotoCropper key={source.url} src={source.url} onChange={setCrop} onError={unreadable} />
+          ) : (
+            <StaffAvatar name={name} photo={photo} className="size-32 text-4xl" />
+          )}
           <label className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-[#D5DCE5] bg-white px-5 text-sm focus-within:ring-3 focus-within:ring-[#1D5296]/15">
             <Camera className="size-4" aria-hidden />
-            Choose a photo from this device
-            <input type="file" accept={ACCEPTED_TYPES.join(",")} className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
+            {source ? "Choose a different photo" : "Choose a photo from this device"}
+            <input
+              type="file"
+              accept={ACCEPTED_TYPES.join(",")}
+              className="sr-only"
+              onChange={(e) => {
+                pick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
           </label>
         </div>
 
@@ -111,7 +142,7 @@ function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: str
             <button
               type="button"
               disabled={saving}
-              onClick={() => save(null)}
+              onClick={remove}
               className="h-11 rounded-full px-4 text-sm text-[#B3261E] hover:bg-[#FDF0EE] disabled:opacity-60"
             >
               Remove photo
@@ -121,8 +152,8 @@ function ProfilePhotoDialog({ name, photo, onClose }: { name: string; photo: str
           )}
           <button
             type="button"
-            disabled={saving || !draft || draft === photo}
-            onClick={() => save(draft)}
+            disabled={saving || !crop}
+            onClick={saveCrop}
             className={`${primaryButtonClass} disabled:opacity-60`}
           >
             {saving ? "Saving…" : "Save photo"}

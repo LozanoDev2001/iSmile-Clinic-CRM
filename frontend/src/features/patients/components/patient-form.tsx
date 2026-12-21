@@ -17,6 +17,7 @@ import { CIVIL_STATUSES, MESSAGE_CHANNELS, SEXES, patientClinicalSchema, patient
 import type { PatientFile, PatientFormOptions } from "@backend/features/patients/patients.types";
 import { CHANNEL_LABELS, CIVIL_STATUS_LABELS, KID_MAX_AGE, SEX_LABELS, ageFrom } from "../format";
 import { toInternationalPhone } from "@backend/features/assessments/assessment.schema";
+import { METRO_MANILA_CITIES, OUTSIDE_METRO_MANILA } from "@backend/features/locations/city";
 import { PhoneField } from "./phone-field";
 import { RequestedTreatments, dentistLabel, eligibleFor, type RequestedRow } from "./requested-treatments";
 
@@ -39,7 +40,7 @@ type SectionKey = "basic" | "contact" | "coverage" | "care" | "clinical";
 /** The fields in each registration section, in screen order; used for section status and to open the first section with an error. */
 const SECTION_FIELDS: Record<SectionKey, FieldName[]> = {
   basic: ["fullName", "dob", "sex", "civilStatus", "occupation"],
-  contact: ["phone", "email", "preferredChannel", "address", "marketingOptIn"],
+  contact: ["phone", "email", "preferredChannel", "city", "address", "marketingOptIn"],
   coverage: ["payerId", "hmoMemberNo", "scPwdId", "emergencyName", "emergencyRelationship", "emergencyPhone"],
   care: ["primaryDentistId", "treatments"],
   clinical: ["allergies", "medicalConditions", "medications"],
@@ -57,6 +58,7 @@ function valuesFrom(patient: PatientFile | null): FormValues {
     phone: v(toInternationalPhone(patient?.phone ?? null)),
     email: v(patient?.email),
     address: v(patient?.address),
+    city: (patient?.city ?? "") as FormValues["city"],
     preferredChannel: (patient?.preferredChannel ?? "") as FormValues["preferredChannel"],
     primaryDentistId: v(patient?.primaryDentistId),
     treatments: [],
@@ -421,6 +423,17 @@ export function PatientForm({ patient, options, selfDentistId, canEditClinical, 
               {CHANNEL_LABELS[c]}
             </option>
           ))}
+        </SelectField>
+        <SelectField form={form} name="city" label="City">
+          <option value="">Not known</option>
+          <optgroup label="Metro Manila">
+            {METRO_MANILA_CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+          <option value={OUTSIDE_METRO_MANILA}>{OUTSIDE_METRO_MANILA}</option>
         </SelectField>
         <FormTextField form={form} name="address" label="Home address" placeholder="Street, barangay, city" autoComplete="off" className={input} />
         <label className="col-span-full flex items-start gap-2 text-sm text-[#46566B]">

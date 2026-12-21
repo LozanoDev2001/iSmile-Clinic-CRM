@@ -413,6 +413,8 @@ model Contact {
   preferredChannel String?           @map("preferred_channel") @db.VarChar(255)
   address          String?           @db.VarChar(255)
   city             String?           @db.VarChar(60)
+  /// PSGC code of the city or municipality; null on older contacts, including "Outside Metro Manila" with no city given.
+  cityPsgc         String?           @map("city_psgc") @db.Char(10)
   marketingOptIn   Boolean           @default(false) @map("marketing_opt_in")
   marketingOptInAt DateTime?         @map("marketing_opt_in_at")
   createdAt        DateTime          @default(now()) @map("created_at")

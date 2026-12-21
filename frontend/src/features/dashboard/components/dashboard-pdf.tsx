@@ -119,7 +119,7 @@ function LeadFlow({ leads }: { leads: LeadPerformance }) {
   return (
     <PdfColumns>
       <PdfBlock title="Leads per day" note="Converted leads in blue, the rest in grey">
-        <PdfColumnChart label="Leads per day" points={leads.days.map((d) => ({ label: dayLabel(d.date), value: d.converted, second: d.total - d.converted }))} width={HALF_CHART_WIDTH} />
+        <PdfColumnChart label="Leads per day" points={leads.days.map((d) => ({ label: dayLabel(d.date), value: d.converted, second: Math.max(0, d.total - d.converted) }))} width={HALF_CHART_WIDTH} />
       </PdfBlock>
       <PdfBlock title="Outcome of the period's leads">
         <PdfTable

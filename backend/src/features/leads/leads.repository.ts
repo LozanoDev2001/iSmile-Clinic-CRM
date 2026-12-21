@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@backend/generated/prisma/client";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
+import { contactCityData } from "@backend/features/locations/localities";
 import type { LeadCard, LeadStage, LeadStatus } from "./leads.types";
 import { BILLING_ENABLED } from "@backend/config/features";
 
@@ -148,11 +149,12 @@ export const leadsRepository = {
   },
 
   createContact(clinicId: string, data: { fullName: string; phone: string | null; email: string | null; preferredChannel: string | null; city?: string | null }, tx: TransactionClient) {
-    return tx.contact.create({ data: { clinicId, contactType: "lead", ...data }, select: { id: true } });
+    const { city, ...contact } = data;
+    return tx.contact.create({ data: { clinicId, contactType: "lead", ...contact, ...contactCityData(city) }, select: { id: true } });
   },
 
   setContactCity(contactId: string, city: string, tx: TransactionClient) {
-    return tx.contact.update({ where: { id: contactId }, data: { city }, select: { id: true } });
+    return tx.contact.update({ where: { id: contactId }, data: contactCityData(city), select: { id: true } });
   },
 
   create(

@@ -5,6 +5,7 @@ import { Prisma } from "@backend/generated/prisma/client";
 import type { RecordScope } from "@backend/lib/authorization";
 import { consentTimestamp } from "@backend/lib/consent";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
+import { contactCityData } from "@backend/features/locations/localities";
 import type { ListPatientsQuery, PatientClinicalData, PatientFields, PatientFilter, PatientMedicalDetail, PatientSummary } from "./patients.types";
 
 const KID_MAX_AGE = 12;
@@ -32,7 +33,7 @@ const summarySelect = {
   primaryDentistId: true,
   status: true,
   createdAt: true,
-  contact: { select: { fullName: true, phone: true, email: true } },
+  contact: { select: { fullName: true, phone: true, email: true, city: true } },
 } satisfies Prisma.PatientSelect;
 
 type SummaryRow = Prisma.PatientGetPayload<{ select: typeof summarySelect }>;
@@ -42,7 +43,7 @@ export const toDateString = (d: Date | null) => (d ? d.toISOString().slice(0, 10
 export const fromDateString = (s: string | null) => (s ? new Date(`${s}T00:00:00Z`) : null);
 
 function toSummary({ contact, dob, ...patient }: SummaryRow): PatientSummary {
-  return { ...patient, dob: toDateString(dob), fullName: contact.fullName, phone: contact.phone, email: contact.email };
+  return { ...patient, dob: toDateString(dob), fullName: contact.fullName, phone: contact.phone, email: contact.email, city: contact.city };
 }
 
 /** The date `years` before `today` (YYYY-MM-DD). */
@@ -97,7 +98,7 @@ const fileSelect = (includeMedical: boolean, now: Date) =>
     medications: includeMedical,
     // Patient-reported answers the profile reflects; the full assessment loads only on its own tab.
     assessment: includeMedical ? { select: { answers: true } } : false,
-    contact: { select: { fullName: true, phone: true, email: true, address: true, preferredChannel: true, marketingOptIn: true } },
+    contact: { select: { fullName: true, phone: true, email: true, address: true, city: true, preferredChannel: true, marketingOptIn: true } },
     primaryDentist: { select: { id: true, fullName: true } },
     payer: { select: { id: true, name: true } },
     patientGuardians: {
@@ -121,8 +122,9 @@ const fileSelect = (includeMedical: boolean, now: Date) =>
 
 /** Contact, patient and emergency-contact fields, split for the three tables they live in. */
 function splitData(data: PatientFields) {
-  const { fullName, phone, email, address, preferredChannel, marketingOptIn, emergencyName, emergencyRelationship, emergencyPhone, dob, ...patient } = data;
+  const { fullName, phone, email, address, city, preferredChannel, marketingOptIn, emergencyName, emergencyRelationship, emergencyPhone, dob, ...patient } = data;
   return {
+    city,
     contact: { fullName, phone, email, address, preferredChannel, marketingOptIn },
     patient: { ...patient, dob: fromDateString(dob) },
     emergency: emergencyName ? { fullName: emergencyName, phone: emergencyPhone, relationship: emergencyRelationship } : null,
@@ -233,8 +235,8 @@ export const patientsRepository = {
   },
 
   async create(clinicId: string, patientNo: string, data: PatientFields, clinical: PatientClinicalData | null, tx: TransactionClient) {
-    const { contact, patient, emergency } = splitData(data);
-    const { id: contactId } = await tx.contact.create({ data: { clinicId, contactType: "patient", ...contact, marketingOptInAt: consentTimestamp(false, contact.marketingOptIn) }, select: { id: true } });
+    const { contact, city, patient, emergency } = splitData(data);
+    const { id: contactId } = await tx.contact.create({ data: { clinicId, contactType: "patient", ...contact, ...contactCityData(city), marketingOptInAt: consentTimestamp(false, contact.marketingOptIn) }, select: { id: true } });
     const created = await tx.patient.create({
       data: { clinicId, contactId, patientNo, ...patient, ...(clinical ? clinicalColumns(clinical) : {}) },
       select: { id: true },
@@ -244,9 +246,9 @@ export const patientsRepository = {
   },
 
   async update(clinicId: string, ids: { id: string; contactId: string }, data: PatientFields, clinical: PatientClinicalData | null, tx: TransactionClient) {
-    const { contact, patient, emergency } = splitData(data);
+    const { contact, city, patient, emergency } = splitData(data);
     const before = await tx.contact.findUniqueOrThrow({ where: { id: ids.contactId }, select: { marketingOptIn: true } });
-    await tx.contact.update({ where: { id: ids.contactId }, data: { ...contact, marketingOptInAt: consentTimestamp(before.marketingOptIn, contact.marketingOptIn) } });
+    await tx.contact.update({ where: { id: ids.contactId }, data: { ...contact, ...contactCityData(city), marketingOptInAt: consentTimestamp(before.marketingOptIn, contact.marketingOptIn) } });
     // The primary dentist only changes through a transfer, which records who, when and why.
     // While billing is off the HMO and Senior/PWD fields are hidden; keep what is stored.
     const coverage = BILLING_ENABLED ? {} : { payerId: undefined, hmoMemberNo: undefined, scPwdId: undefined };

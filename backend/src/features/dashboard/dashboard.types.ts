@@ -26,6 +26,47 @@ export interface ClinicKpis {
   kpis: ClinicKpi[];
 }
 
+/** A city or municipality on the map; only places with enough patients to stay anonymous are sent. */
+export interface GeographyLocation {
+  psgc: string;
+  name: string;
+  province: string;
+  regionName: string;
+  inside: boolean;
+  lon: number;
+  lat: number;
+  /** Visited in the period plus registered by its end with no completed visit yet. */
+  count: number;
+  /** Of count, patients with no completed visit yet. */
+  noVisit: number;
+  /** Patients in the previous window, or null when either window is too small to compare safely. */
+  previous: number | null;
+}
+
+/** Unique patients by where they live: those with a completed visit in the dashboard period and those registered with no visit yet. */
+export interface PatientGeography {
+  days: number;
+  custom: boolean;
+  from: string;
+  to: string;
+  totals: {
+    all: number;
+    allPrevious: number;
+    /** Of all, patients with no completed visit yet. */
+    noVisit: number;
+    inside: number;
+    /** Includes outsideUnspecified. */
+    outside: number;
+    /** Outside Metro Manila with no city recorded, from before the city was asked. */
+    outsideUnspecified: number;
+    /** No location on record at all. */
+    unknown: number;
+  };
+  /** Patients from places too small to show on their own, combined per side so no place can be singled out. */
+  combined: { inside: number; outside: number };
+  locations: GeographyLocation[];
+}
+
 export interface SourceCount {
   /** Booking source code, e.g. "front_desk"; null for older bookings with none recorded. */
   source: string | null;

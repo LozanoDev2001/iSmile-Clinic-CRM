@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+import { useState, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
 import type { MonthDaily } from "@backend/features/dashboard/dashboard.types";
 import { runningTotals, toDateTotal } from "../dentist-selectors";
@@ -8,6 +8,9 @@ import { compactPeso, percentChange } from "../format";
 
 const BOX = 100;
 const GRID_LINES = 5;
+const WEEK = 7;
+const MIN_TICK_GAP_DAYS = 2;
+const PLOT_LEFT = "2.75rem";
 const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
 const shortMonth = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
 const asDate = (month: string) => new Date(`${month}-01T00:00:00Z`);
@@ -17,6 +20,15 @@ function niceCeiling(value: number) {
   const power = 10 ** Math.floor(Math.log10(value));
   return ([1, 2, 2.5, 5, 10].find((step) => step * power >= value) ?? 10) * power;
 }
+
+// Axis top split into even, round steps; counts get whole-number steps so every gridline is labelled.
+function axisTop(max: number, wholeSteps: boolean) {
+  const step = niceCeiling(max / (GRID_LINES - 1));
+  return (wholeSteps ? Math.max(1, Math.ceil(step)) : step) * (GRID_LINES - 1);
+}
+
+// Horizontal position inside the plot area, which starts after the y-axis labels.
+const plotLeft = (fraction: number) => `calc(${PLOT_LEFT} + (100% - ${PLOT_LEFT}) * ${fraction})`;
 
 interface Props {
   thisMonth: MonthDaily;
@@ -33,7 +45,7 @@ export function DentistProductionChart({ thisMonth, lastMonth, today, showsReven
   const current = runningTotals(thisMonth[mode]).slice(0, today);
   const previous = runningTotals(lastMonth[mode]);
   const days = Math.max(thisMonth.visits.length, previous.length);
-  const top = niceCeiling(Math.max(...current, ...previous));
+  const top = axisTop(Math.max(...current, ...previous), mode === "visits");
   const x = (i: number) => (days > 1 ? (i / (days - 1)) * BOX : 0);
   const y = (v: number) => BOX - (v / top) * BOX;
   const line = (series: number[]) => series.map((v, i) => `${x(i)},${y(v)}`).join(" ");
@@ -43,14 +55,20 @@ export function DentistProductionChart({ thisMonth, lastMonth, today, showsReven
   const revenueSoFar = toDateTotal(thisMonth.revenue, today);
   const lastRevenueToDate = toDateTotal(lastMonth.revenue, today);
   const visitsSoFar = toDateTotal(thisMonth.visits, today);
+  const visitsDiff = visitsSoFar - toDateTotal(lastMonth.visits, today);
+  const lastShort = shortMonth.format(asDate(lastMonth.month));
+  const lastDay = days - 1;
+  const dayTicks = [...Array.from({ length: Math.ceil(days / WEEK) }, (_, i) => i * WEEK).filter((d) => lastDay - d >= MIN_TICK_GAP_DAYS), lastDay];
   const change = percentChange(revenueSoFar, lastRevenueToDate);
   const hasData = current.some((v) => v > 0) || previous.some((v) => v > 0);
   const end = current.length - 1;
   const endLabel = `${format(current[end] ?? 0)} by ${today} ${shortMonth.format(asDate(thisMonth.month))}`;
 
-  const onMove = (event: MouseEvent<HTMLDivElement>) => {
+  const onMove = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    setHover(Math.round(((event.clientX - box.left) / box.width) * (days - 1)));
+    const plotStart = box.left + parseFloat(getComputedStyle(event.currentTarget).paddingLeft);
+    const fraction = (event.clientX - plotStart) / (box.right - plotStart);
+    setHover(Math.min(lastDay, Math.max(0, Math.round(fraction * lastDay))));
   };
 
   return (
@@ -87,8 +105,19 @@ export function DentistProductionChart({ thisMonth, lastMonth, today, showsReven
             </div>
           ) : null}
           <div className="flex flex-col gap-1 rounded-2xl bg-[#F4F6FA] p-3.5 max-[720px]:flex-1">
-            <span className="text-[26px] tabular-nums max-[720px]:text-[19px]">{visitsSoFar}</span>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[26px] tabular-nums max-[720px]:text-[19px]">{visitsSoFar}</span>
+              {visitsDiff ? (
+                <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] tabular-nums", visitsDiff > 0 ? "bg-[#D7F2E5] text-[#0B3D26]" : "bg-[#FBD9D4] text-[#8A1E12]")}>
+                  {visitsDiff > 0 ? "+" : "−"}
+                  {Math.abs(visitsDiff)}
+                </span>
+              ) : null}
+            </span>
             <span className="text-xs text-[#5E6B7E]">completed visits in {thisName}</span>
+            <span className="text-[11px] text-[#5E6B7E]">
+              {visitsDiff ? `${Math.abs(visitsDiff)} ${visitsDiff > 0 ? "more" : "fewer"} than` : "Same as"} {today} {lastShort}
+            </span>
           </div>
         </div>
         <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-1.5 overflow-x-auto">
@@ -103,7 +132,7 @@ export function DentistProductionChart({ thisMonth, lastMonth, today, showsReven
             </li>
           </ul>
           <div className="min-w-[420px]">
-            <div className="relative h-[210px] pl-11" onMouseMove={hasData ? onMove : undefined} onMouseLeave={() => setHover(null)}>
+            <div className="relative h-[210px] touch-pan-y pl-11" onPointerMove={hasData ? onMove : undefined} onPointerDown={hasData ? onMove : undefined} onPointerLeave={() => setHover(null)}>
               {Array.from({ length: GRID_LINES }, (_, i) => {
                 const value = top - (top / (GRID_LINES - 1)) * i;
                 return (
@@ -136,23 +165,35 @@ export function DentistProductionChart({ thisMonth, lastMonth, today, showsReven
                 <>
                   <span
                     aria-hidden
-                    className="absolute size-3 -translate-1/2 rounded-full border-2 border-[#14325F] bg-white"
-                    style={{ left: `calc(2.75rem + (100% - 2.75rem) * ${x(end) / BOX})`, top: `${y(current[end])}%` }}
+                    className="absolute size-3 rounded-full border-2 border-[#14325F] bg-white"
+                    style={{ left: plotLeft(x(end) / BOX), top: `${y(current[end])}%`, translate: "-50% -50%" }}
                   />
-                  <span
-                    aria-hidden
-                    className="absolute -translate-y-[140%] rounded-full bg-[#14325F] px-2.5 py-1 text-[11px] whitespace-nowrap text-white"
-                    style={{ left: `calc(2.75rem + (100% - 2.75rem) * ${x(end) / BOX})`, top: `${y(current[end])}%`, translate: x(end) > BOX / 2 ? "-100% 0" : "0 0" }}
-                  >
-                    {endLabel}
-                  </span>
+                  {hover === null ? (
+                    <span
+                      aria-hidden
+                      className="absolute rounded-full bg-[#14325F] px-2.5 py-1 text-[11px] whitespace-nowrap text-white"
+                      style={{ left: plotLeft(x(end) / BOX), top: `${y(current[end])}%`, translate: `${x(end) > BOX / 2 ? "calc(-100% + 0.5rem)" : "-0.5rem"} calc(-100% - 0.625rem)` }}
+                    >
+                      {endLabel}
+                    </span>
+                  ) : null}
+                </>
+              ) : null}
+              {hover !== null ? (
+                <>
+                  {hover < previous.length ? (
+                    <span aria-hidden className="absolute size-2.5 rounded-full border-2 border-white bg-[#E8806A]" style={{ left: plotLeft(x(hover) / BOX), top: `${y(previous[hover])}%`, translate: "-50% -50%" }} />
+                  ) : null}
+                  {hover < current.length ? (
+                    <span aria-hidden className="absolute size-2.5 rounded-full border-2 border-white bg-[#14325F]" style={{ left: plotLeft(x(hover) / BOX), top: `${y(current[hover])}%`, translate: "-50% -50%" }} />
+                  ) : null}
                 </>
               ) : null}
               {hover !== null ? (
                 <span
                   aria-hidden
                   className="pointer-events-none absolute top-0 z-10 rounded-xl bg-white px-2.5 py-1.5 text-[11px] whitespace-nowrap shadow-[0_6px_20px_rgba(14,42,71,0.15)]"
-                  style={{ left: `calc(2.75rem + (100% - 2.75rem) * ${x(hover) / BOX})`, translate: x(hover) > BOX / 2 ? "-105% 0" : "5% 0" }}
+                  style={{ left: plotLeft(x(hover) / BOX), translate: x(hover) > BOX / 2 ? "-105% 0" : "5% 0" }}
                 >
                   <span className="block font-medium">Day {hover + 1}</span>
                   {hover < current.length ? <span className="block text-[#14325F]">{thisName}: {format(current[hover])}</span> : null}
@@ -165,10 +206,12 @@ export function DentistProductionChart({ thisMonth, lastMonth, today, showsReven
                 </p>
               )}
             </div>
-            <div className="flex justify-between pt-1 pl-11 text-[10px] text-[#5E6B7E]">
-              <span>1</span>
-              <span>{Math.ceil(days / 2)}</span>
-              <span>{days}</span>
+            <div className="relative h-5 text-[10px] text-[#5E6B7E] tabular-nums">
+              {dayTicks.map((d) => (
+                <span key={d} className="absolute top-1" style={{ left: plotLeft(x(d) / BOX), translate: d === 0 ? "0 0" : d === lastDay ? "-100% 0" : "-50% 0" }}>
+                  {d + 1}
+                </span>
+              ))}
             </div>
           </div>
         </div>

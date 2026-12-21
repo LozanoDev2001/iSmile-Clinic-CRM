@@ -4,7 +4,7 @@ import { Prisma } from "@backend/generated/prisma/client";
 import { CLINIC_A, makeUser } from "../helpers/fixtures";
 
 const mocks = vi.hoisted(() => ({
-  repo: { leads: vi.fn(), bookingsMade: vi.fn(), visitOutcomes: vi.fn(), contactedLeads: vi.fn(), chatMessages: vi.fn(), completedVisits: vi.fn(), invoicesByDentist: vi.fn(), bookingSources: vi.fn(), statusCounts: vi.fn(), dentistInvoices: vi.fn(), completedStarts: vi.fn(), bookedStarts: vi.fn(), recentBookings: vi.fn(), lastVisit: vi.fn(), leadCount: vi.fn(), pendingDrafts: vi.fn(), dueLeads: vi.fn(), leadDates: vi.fn(), leadOutcomes: vi.fn() },
+  repo: { leads: vi.fn(), bookingsMade: vi.fn(), visitOutcomes: vi.fn(), contactedLeads: vi.fn(), chatMessages: vi.fn(), completedVisits: vi.fn(), invoicesByDentist: vi.fn(), bookingSources: vi.fn(), statusCounts: vi.fn(), dentistInvoices: vi.fn(), completedStarts: vi.fn(), bookedStarts: vi.fn(), recentBookings: vi.fn(), lastVisit: vi.fn(), leadCount: vi.fn(), pendingDrafts: vi.fn(), dueLeads: vi.fn(), leadDates: vi.fn(), leadOutcomes: vi.fn(), visitedPatientCities: vi.fn(), noVisitPatientCities: vi.fn() },
   listAppointments: vi.fn(),
   clinicHours: vi.fn(),
   getOpenSlots: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock("@backend/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@backend/features/appointments/appointments.service", () => ({ listAppointments: mocks.listAppointments, clinicHours: mocks.clinicHours, getOpenSlots: mocks.getOpenSlots }));
 vi.mock("@backend/features/messaging/messaging.service", () => ({ listConversations: mocks.listConversations }));
 
-const { getBookingMix, getClinicKpis, getDentistBookings, getDentistBusyDays, getDentistMonths, getDentistSchedule, getDentistToday, getFrontDeskFollowUps, getFrontDeskMoney, getFrontDeskWeek, getLeadPerformance, getLeadTrend, getNavBadges, getOwnerMonth, kpiWindow, replyDelays } = await import("@backend/features/dashboard/dashboard.service");
+const { getBookingMix, getClinicKpis, getDentistBookings, getDentistBusyDays, getDentistMonths, getDentistSchedule, getDentistToday, getFrontDeskFollowUps, getFrontDeskMoney, getFrontDeskWeek, getLeadPerformance, getLeadTrend, getNavBadges, getOwnerMonth, getPatientGeography, kpiWindow, replyDelays } = await import("@backend/features/dashboard/dashboard.service");
 
 const owner = makeUser("OWNER");
 const frontDesk = makeUser("FRONT_DESK");
@@ -398,5 +398,68 @@ describe("getLeadPerformance", () => {
   it("is only for owner dashboards with lead access", async () => {
     await expect(getLeadPerformance(frontDesk, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(getLeadPerformance(accounts, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("getPatientGeography", () => {
+  const MAKATI = "1380300000";
+  const PASIG = "1381200000";
+  const TAGUIG = "1381500000";
+  const CEBU = "0730600000";
+  const DAVAO = "1130700000";
+  const BAGUIO = "1430300000";
+  const rows = (psgc: string | null, n: number, city: string | null = null) => Array.from({ length: n }, () => ({ contact: { city, cityPsgc: psgc } }));
+
+  beforeEach(() => {
+    mocks.repo.noVisitPatientCities.mockResolvedValue([]);
+  });
+
+  it("counts unique visiting patients by place and keeps unspecified and unknown apart", async () => {
+    mocks.repo.visitedPatientCities
+      .mockResolvedValueOnce([...rows(MAKATI, 5), ...rows(null, 4, "Makati"), ...rows(CEBU, 3), ...rows(null, 2, "Outside Metro Manila"), ...rows(null, 1), ...rows(null, 1, " ")])
+      .mockResolvedValueOnce([...rows(MAKATI, 4), ...rows(CEBU, 2)]);
+    const geo = await getPatientGeography(owner, { days: "30" });
+    expect(geo.totals).toEqual({ all: 16, allPrevious: 6, noVisit: 0, inside: 9, outside: 5, outsideUnspecified: 2, unknown: 2 });
+    expect(geo.locations.map((l) => [l.name, l.count, l.previous])).toEqual([["Makati", 9, 4], ["Cebu City", 3, null]]);
+    expect(geo.combined).toEqual({ inside: 0, outside: 0 });
+  });
+
+  it("adds patients with no visit yet to their place and keeps them counted apart", async () => {
+    mocks.repo.visitedPatientCities.mockResolvedValueOnce([...rows(MAKATI, 2), ...rows(CEBU, 3)]).mockResolvedValueOnce(rows(MAKATI, 2));
+    mocks.repo.noVisitPatientCities.mockResolvedValueOnce([...rows(MAKATI, 2), ...rows(null, 1)]).mockResolvedValueOnce(rows(MAKATI, 1));
+    const geo = await getPatientGeography(owner, {});
+    expect(geo.totals).toMatchObject({ all: 8, allPrevious: 3, noVisit: 3, inside: 4, outside: 3, unknown: 1 });
+    expect(geo.locations.map((l) => [l.name, l.count, l.noVisit, l.previous])).toEqual([["Makati", 4, 2, 3], ["Cebu City", 3, 0, null]]);
+  });
+
+  it("withholds small places and the next smallest when only one would be withheld", async () => {
+    mocks.repo.visitedPatientCities
+      .mockResolvedValueOnce([...rows(MAKATI, 9), ...rows(PASIG, 4), ...rows(TAGUIG, 2), ...rows(CEBU, 5), ...rows(DAVAO, 1), ...rows(BAGUIO, 2)])
+      .mockResolvedValueOnce([]);
+    const geo = await getPatientGeography(owner, {});
+    expect(geo.locations.map((l) => l.psgc)).toEqual([MAKATI, CEBU]);
+    expect(geo.combined).toEqual({ inside: 6, outside: 3 });
+    expect(geo.totals.inside).toBe(15);
+    expect(geo.totals.outside).toBe(8);
+    expect(JSON.stringify(geo)).not.toContain(TAGUIG);
+    expect(JSON.stringify(geo)).not.toContain(PASIG);
+  });
+
+  it("asks for the dashboard period and the window before it", async () => {
+    mocks.repo.visitedPatientCities.mockResolvedValue([]);
+    const today = clinicToday();
+    await getPatientGeography(owner, { days: "7" });
+    const [[, from, to], [, prevFrom, prevTo]] = mocks.repo.visitedPatientCities.mock.calls;
+    expect(from).toEqual(clinicInstant(addDays(today, -6)));
+    expect(to).toEqual(clinicInstant(addDays(today, 1)));
+    expect(prevFrom).toEqual(clinicInstant(addDays(today, -13)));
+    expect(prevTo).toEqual(from);
+    expect(mocks.repo.noVisitPatientCities.mock.calls.map(([, end]) => end)).toEqual([to, from]);
+  });
+
+  it("is for owners with patient access only", async () => {
+    await expect(getPatientGeography(frontDesk, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(getPatientGeography(dentist, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mocks.repo.visitedPatientCities).not.toHaveBeenCalled();
   });
 });

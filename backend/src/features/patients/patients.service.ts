@@ -95,6 +95,7 @@ export async function getPatientFile(user: AuthUser, rawId: unknown): Promise<Pa
     phone: row.contact.phone,
     email: row.contact.email,
     address: row.contact.address,
+    city: row.contact.city,
     preferredChannel: row.contact.preferredChannel,
     marketingOptIn: row.contact.marketingOptIn,
     dob: toDateString(row.dob),

@@ -27,6 +27,8 @@ export interface PatientSummary {
   fullName: string;
   phone: string | null;
   email: string | null;
+  /** City as stored on the contact, e.g. "Makati", "Antipolo City, Rizal" or an older "Outside Metro Manila". */
+  city: string | null;
   /** Calendar date, YYYY-MM-DD. Demographic, not clinical: the front desk registers it. */
   dob: string | null;
   sex: string | null;

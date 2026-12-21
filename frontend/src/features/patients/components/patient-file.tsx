@@ -182,6 +182,7 @@ export function PatientFile({ patient: p, tab, tabHref, canEdit, canBook, billin
                   <Field label="Preferred app for messages" value={labelOf(CHANNEL_LABELS, p.preferredChannel)} />
                   <Field label="Clinic news and promos" value={p.marketingOptIn ? "Agreed" : "Not agreed"} />
                   <Field label="Primary attending dentist" value={p.primaryDentist?.name} />
+                  <Field label="City" value={p.city} />
                   <Field label="Home address" value={p.address} wide />
                 </dl>
               </InfoCard>

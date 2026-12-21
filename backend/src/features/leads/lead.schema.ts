@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { MESSAGE_CHANNELS } from "@backend/features/patients/patient.schema";
+import { CITY_OPTIONS } from "@backend/features/locations/city";
+export { METRO_MANILA_CITIES, OUTSIDE_METRO_MANILA, CITY_OPTIONS } from "@backend/features/locations/city";
 
 /** Open stages, in pipeline order. Won and lost leads keep the stage they reached. */
 export const LEAD_STAGES = ["new", "assigned", "follow_up", "consult_booked", "plan_sent"] as const;
@@ -28,29 +30,6 @@ export const LOST_REASONS = [
   "Postponed treatment",
   "No-show, did not rebook",
 ] as const;
-
-/** The 16 cities and 1 municipality of Metro Manila, then anywhere else. */
-export const METRO_MANILA_CITIES = [
-  "Caloocan",
-  "Las Piñas",
-  "Makati",
-  "Malabon",
-  "Mandaluyong",
-  "Manila",
-  "Marikina",
-  "Muntinlupa",
-  "Navotas",
-  "Parañaque",
-  "Pasay",
-  "Pasig",
-  "Pateros",
-  "Quezon City",
-  "San Juan",
-  "Taguig",
-  "Valenzuela",
-] as const;
-export const OUTSIDE_METRO_MANILA = "Outside Metro Manila";
-export const CITY_OPTIONS = [...METRO_MANILA_CITIES, OUTSIDE_METRO_MANILA] as const;
 
 export const leadIdSchema = z.uuid("Invalid lead identifier");
 

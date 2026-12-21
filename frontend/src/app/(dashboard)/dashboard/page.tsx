@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "@backend/config/permissions";
 import { ClinicKpisPanel } from "@/features/dashboard/components/clinic-kpis";
 import { LeadPerformancePanel } from "@/features/dashboard/components/lead-performance-panel";
+import { PatientGeographyPanel } from "@/features/dashboard/geography/patient-geography-panel";
 import { FrontDeskTips } from "@/features/dashboard/components/front-desk-tips";
 import { showsFrontDeskRail } from "@/features/dashboard/front-desk-access";
 import { fullPeso, greetingName, percentChange } from "@/features/dashboard/format";
@@ -41,7 +42,7 @@ import { ApprovalsPanel } from "@/features/dashboard/components/approvals-panel"
 import { RoleDashboards } from "@/features/dashboard/components/role-dashboards";
 import { getBillingOverview } from "@backend/features/billing/billing.service";
 import { BILLING_ENABLED } from "@backend/config/features";
-import { getClinicKpis, getDashboardClinicName, getLeadPerformance, getOwnerMonth } from "@backend/features/dashboard/dashboard.service";
+import { getClinicKpis, getDashboardClinicName, getLeadPerformance, getOwnerMonth, getPatientGeography } from "@backend/features/dashboard/dashboard.service";
 import { getPatientStats } from "@backend/features/patients/patients.service";
 import { getTeamOverview } from "@backend/features/users/team.service";
 import { can, requirePageUser } from "@backend/lib/authorization";
@@ -154,9 +155,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const canTeam = ownerView && can(user, "users.read");
   const canLeadChart = ownerView && can(user, "leads.read");
   const canActivity = ownerView && can(user, "audit.read");
+  const canGeography = ownerView && canPatients;
 
   const showsKpis = ownerView || can(user, "dashboards.frontdesk");
-  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName, recentActivity] = await Promise.all([
+  const [patientStats, team, photo, kpis, month, billing, leadPerformance, clinicName, recentActivity, geography] = await Promise.all([
     canPatients ? getPatientStats(user, monthStart) : null,
     canTeam ? getTeamOverview(user) : null,
     getMyPhoto(user),
@@ -172,6 +174,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           return null;
         })
       : undefined,
+    canGeography ? getPatientGeography(user, kpiQuery) : null,
   ]);
   const activeTeam = team?.members.filter((member) => member.status !== "DEACTIVATED") ?? [];
   const displayName = greetingName(user.name);
@@ -325,6 +328,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </Panel>
             ) : null}
           </div>
+
+          {geography ? <PatientGeographyPanel data={geography} /> : null}
         </div>
 
         <div className="flex max-w-full min-w-0 flex-[1_1_320px] flex-col gap-4 max-[720px]:gap-3">

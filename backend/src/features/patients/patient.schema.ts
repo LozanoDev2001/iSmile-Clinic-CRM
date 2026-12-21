@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalCity } from "@backend/features/locations/city";
 
 export const patientIdSchema = z.uuid("Invalid patient identifier");
 
@@ -55,6 +56,7 @@ export const patientInputSchema = z
     phone,
     email: z.union([z.email("Enter a valid email"), z.literal(""), z.null()]).transform((v) => v || null),
     address: optionalText(255),
+    city: optionalCity,
     preferredChannel: optionalChoice(MESSAGE_CHANNELS),
     primaryDentistId: optionalId,
     payerId: optionalId,

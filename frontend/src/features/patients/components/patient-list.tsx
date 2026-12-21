@@ -89,7 +89,7 @@ export function PatientList({ result, counts, query, selectedId }: PatientListPr
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[15px]">{p.fullName}</span>
                   <span className="truncate text-xs text-[#5E6B7E]">
-                    {[p.patientNo, age !== null ? `${age} yrs` : null, age !== null && age <= KID_MAX_AGE ? "Kid" : null].filter(Boolean).join(" · ")}
+                    {[p.patientNo, age !== null ? `${age} yrs` : null, age !== null && age <= KID_MAX_AGE ? "Kid" : null, p.city].filter(Boolean).join(" · ")}
                   </span>
                   {tag ? <span className="mt-0.5 self-start rounded-full bg-[#FDE3BD] px-2 text-[11px] text-[#7A4300]">Birthday {tag}</span> : null}
                 </span>

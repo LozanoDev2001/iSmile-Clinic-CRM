@@ -1,0 +1,374 @@
+<!doctype html>
+<!-- Title and photo scenes for the iSmile commercial, rendered frame by frame: window.renderAt(t) draws the scene at t seconds. -->
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: Poppins; font-weight: 400; src: url("../../../promo-video-plan/final/project/assets/fonts/poppins-400.woff2"); }
+  @font-face { font-family: Poppins; font-weight: 500; src: url("../../../promo-video-plan/final/project/assets/fonts/poppins-500.woff2"); }
+  @font-face { font-family: Poppins; font-weight: 600; src: url("../../../promo-video-plan/final/project/assets/fonts/poppins-600.woff2"); }
+  @font-face { font-family: Poppins; font-weight: 500; font-style: italic; src: url("../../../promo-video-plan/final/project/assets/fonts/poppins-500-italic.woff2"); }
+  @font-face { font-family: Poppins; font-weight: 600; font-style: italic; src: url("../../../promo-video-plan/final/project/assets/fonts/poppins-600-italic.woff2"); }
+  :root { --navy: #122056; --indigo: #5b65dc; --periwinkle: #7c84e6; --canvas: #fafafd; --lavender: #eeeffd; --label: #5a6389; --label-num: #4650c8; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #000; overflow: hidden; }
+  body { font-family: Poppins, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; overflow: hidden; background: var(--canvas); }
+  .abs { position: absolute; }
+  .fill { position: absolute; inset: 0; }
+  .frame { position: absolute; overflow: hidden; }
+  .frame img, .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .graded { filter: contrast(1.03) saturate(1.04); }
+  .title { font-weight: 600; letter-spacing: -0.035em; line-height: 1.04; color: var(--navy); }
+  .accent { font-style: italic; color: var(--indigo); }
+  .on-navy .accent { color: var(--periwinkle); }
+  .label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.18em; color: var(--label); }
+  .body { font-weight: 400; color: var(--label); line-height: 1.5; }
+  .w { display: inline-block; white-space: nowrap; }
+  .c { display: inline-block; }
+  .rule { position: absolute; height: 2px; background: var(--navy); transform-origin: left center; }
+  .btn { position: absolute; display: inline-flex; align-items: center; gap: 0.6em; background: var(--canvas); color: var(--navy); font-weight: 500; border-radius: 8px; white-space: nowrap; }
+  .sweep { position: absolute; top: 0; bottom: 0; mix-blend-mode: screen; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.12) 50%, rgba(255,255,255,0)); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const PHOTOS = "../../../frontend/public/site/photos/clinic/";
+  const LOGO = "../../../frontend/public/brand/ismile-logo.png";
+  const stage = document.getElementById("stage");
+
+  // ---------- timing helpers ----------
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  function bezier(x1, y1, x2, y2) {
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    const fx = (s) => ((ax * s + bx) * s + cx) * s;
+    const fy = (s) => ((ay * s + by) * s + cy) * s;
+    return (x) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let lo = 0, hi = 1, s = x;
+      for (let i = 0; i < 30; i++) { s = (lo + hi) / 2; if (fx(s) < x) lo = s; else hi = s; }
+      return fy(s);
+    };
+  }
+  const EASE = {
+    reveal: bezier(0.22, 0.61, 0.36, 1),
+    expand: bezier(0.22, 1, 0.36, 1),
+    out: bezier(0, 0, 0.58, 1),
+    inOut: bezier(0.42, 0, 0.58, 1),
+    linear: (x) => clamp(x),
+  };
+  // Progress of a move from t0 lasting d seconds, eased.
+  const prog = (t, t0, d, ease = EASE.inOut) => ease(clamp((t - t0) / d));
+
+  // ---------- element helpers ----------
+  function el(tag, cls, style = {}, parent = stage) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    Object.assign(e.style, style);
+    parent.append(e);
+    return e;
+  }
+  const px = (n) => `${n}px`;
+  function place(e, r) { Object.assign(e.style, { left: px(r.x), top: px(r.y), width: px(r.w), height: px(r.h) }); }
+  function photo(parent, file, extra = "graded") {
+    const img = el("img", `photo ${extra}`, {}, parent);
+    img.src = file.includes("/") ? file : PHOTOS + file;
+    return img;
+  }
+  function frame(r, radius, file) {
+    const f = el("div", "frame", { borderRadius: px(radius) });
+    place(f, r);
+    const img = photo(f, file);
+    return { f, img };
+  }
+  const lerpRect = (a, b, p) => ({ x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), w: lerp(a.w, b.w, p), h: lerp(a.h, b.h, p) });
+
+  // Typed text in the site's type-in style: units fade in from opacity 0 and 3px blur, ease-out.
+  // parts: [[text, className?]]; mode "chars" (40 ms apart, 600 ms) or "words" (60 ms apart, 700 ms).
+  function typed(parent, parts, mode) {
+    const units = [];
+    parts.forEach(([text, cls], pi) => {
+      const words = text.split(" ");
+      words.forEach((word, wi) => {
+        if (!word) return;
+        const w = el("span", `w ${cls ?? ""}`, {}, parent);
+        if (mode === "words") units.push(w);
+        else for (const ch of word) { const c = el("span", "c", {}, w); c.textContent = ch; units.push(c); }
+        if (mode === "words") w.textContent = word;
+        const last = pi === parts.length - 1 && wi === words.length - 1;
+        if (!last) parent.append(" ");
+      });
+    });
+    const per = mode === "words" ? 0.06 : 0.04;
+    const dur = mode === "words" ? 0.7 : 0.6;
+    return (t, start) => units.forEach((u, i) => {
+      const p = EASE.out(clamp((t - start - i * per) / dur));
+      u.style.opacity = p;
+      u.style.filter = p >= 1 ? "none" : `blur(${3 * (1 - p)}px)`;
+    });
+  }
+  // The site's scroll reveal: rise from `dist` px and fade in over 700 ms.
+  function reveal(e, t, start, dist = 24) {
+    const p = prog(t, start, 0.7, EASE.reveal);
+    e.style.opacity = p;
+    e.style.transform = `translate3d(0, ${dist * (1 - p)}px, 0)`;
+  }
+  // A full-frame still (the last frame of the previous shot) lifting away upward with a soft 40 px lower edge.
+  function curtain(src, H) {
+    const c = el("img", "fill", { objectFit: "cover", zIndex: 50, WebkitMaskImage: "linear-gradient(to bottom, #000 calc(100% - 40px), transparent)" });
+    c.src = src;
+    return (t, start = 0, d = 0.6) => {
+      const p = prog(t, start, d, EASE.inOut);
+      c.style.transform = `translate3d(0, ${-(H + 40) * p}px, 0)`;
+      c.style.display = p >= 1 ? "none" : "block";
+    };
+  }
+  function hairline(y, color = "var(--navy)", x = 0, w = null) {
+    const r = el("div", "rule", { top: px(y - 1), left: px(x), width: px(w ?? stage.clientWidth), background: color, zIndex: 60 });
+    return (t, start, d) => { r.style.transform = `scaleX(${prog(t, start, d, EASE.reveal)})`; };
+  }
+  function button(text, fontSize, height, padX) {
+    const b = el("div", "btn", { fontSize: px(fontSize), height: px(height), padding: `0 ${px(padX)}` });
+    b.append(text + " ");
+    const arrow = el("span", "", { display: "inline-block" }, b);
+    arrow.textContent = "→";
+    return { b, arrow };
+  }
+
+  // ---------- scenes ----------
+  const SCENES = {};
+
+  // S3 "Reception" + S4 "At home" (16:9, 12 s): frame-expand out of the hero photo, push and light sweep, campaign line,
+  // reverse frame-expand into the hero grid, typed "A place to feel at home." beside cycling clinic photos, hairline wipe-out.
+  SCENES.S3S4 = { w: 1920, h: 1080, duration: 12, build(p) {
+    const R0 = { x: 835.54, y: 186.92, w: 977.79, h: 651.85 };
+    const R1 = { x: 836, y: 214, w: 978, h: 652 };
+    const FULL = { x: 0, y: 0, w: 1920, h: 1080 };
+    const still = el("img", "fill"); still.src = p.get("still");
+    const { f, img } = frame(R0, 8, "ISDH5753-scaled.jpg");
+    img.style.transformOrigin = "63% 40%";
+    const scrim = el("div", "fill", { background: "linear-gradient(to bottom, rgba(18,32,86,0) 55%, rgba(18,32,86,0.55))", pointerEvents: "none" }, f);
+    const sweep = el("div", "sweep", { width: px(1920 * 0.35) }, f);
+    const line = el("div", "title abs", { left: px(120), top: px(870), fontSize: px(84), color: "#fff", zIndex: 5 }, f);
+    const typeLine = typed(line, [["More than a smile."]], "words");
+    const cycle = ["waiting-area.jpg", "ISDH_5769-scaled.jpg", "ISDH_5786-scaled.jpg"].map((file) => { const i = photo(f, file); i.style.opacity = 0; return i; });
+    const left = el("div", "abs", { left: px(107), top: px(330), width: px(690) });
+    const label = el("div", "label", { fontSize: px(20), marginBottom: px(28) }, left);
+    label.textContent = "iSmile Dental Home";
+    const title = el("div", "title", { fontSize: px(88) }, left);
+    const typeTitle = typed(title, [["A place to feel "], ["at\u00a0home.", "accent"]], "chars");
+    const rule = hairline(Number(p.get("ruleY") ?? 120));
+    const cycleAt = [6.8, 8.0, 10.0];
+    return (t) => {
+      still.style.display = t < 0.8 ? "block" : "none";
+      const expand = prog(t, 0, 0.8, EASE.expand);
+      const shrink = prog(t, 6.0, 0.8, EASE.expand);
+      const r = t < 6 ? lerpRect(R0, FULL, expand) : lerpRect(FULL, R1, shrink);
+      place(f, r);
+      f.style.borderRadius = px(t < 6 ? 8 * (1 - expand) : 8 * shrink);
+      const push = t < 6 ? 1 + 0.25 * EASE.out(clamp(t / 6)) : lerp(1.25, 1.04, shrink);
+      img.style.transform = `scale(${push})`;
+      const textOut = 1 - prog(t, 6.0, 0.35, EASE.linear);
+      scrim.style.opacity = prog(t, 1.6, 0.8, EASE.inOut) * textOut;
+      typeLine(t, 2.25);
+      line.style.opacity = textOut;
+      line.style.transform = `translate3d(0, ${-12 * EASE.linear(clamp((t - 2.25) / 3.75))}px, 0)`;
+      const sp = clamp((t - 1.0) / 2.5);
+      sweep.style.transform = `translate3d(${lerp(-1920 * 0.35, 1920, sp)}px, 0, 0)`;
+      sweep.style.display = sp > 0 && sp < 1 ? "block" : "none";
+      cycle.forEach((c, i) => {
+        const start = cycleAt[i];
+        const fadeIn = prog(t, start - 0.2, 0.4, EASE.linear);
+        c.style.opacity = i === 0 ? prog(t, 6.8, 0.4, EASE.linear) : fadeIn;
+        c.style.transform = `scale(${1 + 0.04 * clamp((t - start) / 2.6)})`;
+      });
+      reveal(label, t, 6.1);
+      typeTitle(t, 6.25);
+      left.style.display = t < 6 ? "none" : "block";
+      rule(t, 12 - 22 / 30, 22 / 30);
+    };
+  } };
+
+  // S6a "Modern care" (16:9, 6 s + 0.4 s defocus pre-roll): treatment chairs tilt, then the panoramic X-ray truck.
+  SCENES.S6A = { w: 1920, h: 1080, duration: 6.4, build() {
+    const a = el("div", "fill", { overflow: "hidden" });
+    const ia = photo(a, "ISDH_5778-scaled.jpg");
+    Object.assign(ia.style, { height: px(1280), objectFit: "cover" });
+    const b = el("div", "fill", { overflow: "hidden" });
+    const ib = photo(b, "ISDH_5824-scaled.jpg");
+    return (t) => {
+      const u = t - 0.4;
+      a.style.display = u < 3 ? "block" : "none";
+      b.style.display = u >= 3 ? "block" : "none";
+      ia.style.transform = `translate3d(0, ${-162 * prog(u, 0, 3, EASE.inOut)}px, 0)`;
+      a.style.filter = u < 0 ? `blur(${14 * clamp(-u / 0.4)}px)` : "none";
+      ib.style.transform = `scale(1.04) translate3d(${lerp(1.8, -1.8, prog(u, 3, 3, EASE.inOut))}%, 0, 0)`;
+    };
+  } };
+
+  // S8 replacement (16:9, 6 s): the practice line "A familiar home for your care." beside the timber hallway (no people).
+  SCENES.S8 = { w: 1920, h: 1080, duration: 6, build(p) {
+    const lift = curtain(p.get("still"), 1080);
+    const left = el("div", "abs", { left: px(107), top: px(318), width: px(660) });
+    const label = el("div", "label", { fontSize: px(20), marginBottom: px(28) }, left);
+    label.textContent = "The practice";
+    const title = el("div", "title", { fontSize: px(76) }, left);
+    const typeTitle = typed(title, [["A familiar home for your care."]], "words");
+    const body = el("p", "body", { fontSize: px(26), marginTop: px(32), maxWidth: px(600) }, left);
+    body.textContent = "General dentists and specialists under one roof, so your care stays in a place you know, with people who know you.";
+    const { f, img } = frame({ x: 836, y: 214, w: 978, h: 652 }, 8, "ISDH_5806-scaled.jpg");
+    return (t) => {
+      lift(t, 0, 0.6);
+      reveal(label, t, 0.45);
+      typeTitle(t, 0.7);
+      reveal(body, t, 1.5);
+      const open = prog(t, 0.5, 1.1, EASE.reveal);
+      f.style.clipPath = `inset(0 ${100 * (1 - open)}% 0 0)`;
+      img.style.transform = `scale(${lerp(1.05, 1, open) + 0.03 * clamp((t - 1.6) / 4.4)})`;
+    };
+  } };
+
+  // Shared end card: logo, campaign line, hairline and the site's light "Book a visit" button. No contact line (not approved).
+  function endCard(layer, W, s) {
+    layer.className = "fill on-navy";
+    const col = el("div", "abs", { left: 0, width: px(W), top: px(s.top), textAlign: "center" }, layer);
+    const logo = el("img", "", { width: px(216), height: px(80), filter: "brightness(0) invert(1)", display: "block", margin: "0 auto" }, col);
+    logo.src = LOGO;
+    const l1 = el("div", "title", { color: "#fff", fontSize: px(s.size), marginTop: px(s.gapLogo), padding: `0 ${px(s.padX)}` }, col);
+    const t1 = typed(l1, [["More than a smile."]], "words");
+    const l2 = el("div", "title", { color: "#fff", fontSize: px(s.size), marginTop: px(s.gapLines), padding: `0 ${px(s.padX)}` }, col);
+    const t2 = typed(l2, [["A place to feel "], ["at\u00a0home.", "accent"]], "words");
+    const ruleWrap = el("div", "", { position: "relative", height: px(2), width: px(s.ruleW), margin: `${px(s.gapRule)} auto 0` }, col);
+    const rule = el("div", "", { position: "absolute", inset: 0, background: "rgba(255,255,255,0.25)", transformOrigin: "left center" }, ruleWrap);
+    const btnWrap = el("div", "", { position: "relative", height: px(s.btnH), marginTop: px(s.gapRule) }, col);
+    const { b, arrow } = button("Book a visit", s.btnFont, s.btnH, s.btnPad);
+    btnWrap.append(b);
+    b.style.left = "50%";
+    return (u, k) => {
+      const lp = prog(u, k.logo, 0.5, EASE.inOut);
+      logo.style.opacity = lp;
+      logo.style.transform = `translate3d(0, ${8 * (1 - lp)}px, 0)`;
+      t1(u, k.l1);
+      t2(u, k.l2);
+      rule.style.transform = `scaleX(${prog(u, k.rule, k.ruleD, EASE.reveal)})`;
+      const bp = prog(u, k.btn, 0.7, EASE.reveal);
+      b.style.opacity = bp;
+      b.style.transform = `translate3d(-50%, ${s.rise * (1 - bp)}px, 0)`;
+      const n = clamp((u - k.nudge) / 0.5);
+      arrow.style.transform = `translate3d(${4 * Math.sin(Math.PI * n)}px, 0, 0)`;
+    };
+  }
+
+  // S11 end card (16:9, 9 s + 0.4 s dissolve pre-roll), fading to black over the last 12 frames.
+  SCENES.S11 = { w: 1920, h: 1080, duration: 9.4, build() {
+    stage.style.background = "var(--navy)";
+    const layer = el("div");
+    const card = endCard(layer, 1920, { top: 290, size: 84, gapLogo: 64, gapLines: 6, padX: 0, ruleW: 560, gapRule: 44, btnH: 64, btnFont: 26, btnPad: 40, rise: 24 });
+    const black = el("div", "fill", { background: "#000", zIndex: 99 });
+    return (t) => {
+      const u = t - 0.4;
+      card(u, { logo: 0, l1: 1.5, l2: 3.0, rule: 4.5, ruleD: 1.0, btn: 4.9, nudge: 5.6 });
+      black.style.opacity = prog(u, 8.6, 0.4, EASE.linear);
+    };
+  } };
+
+  // V2 "Reception" + V3 "At home" (9:16, 6 s): expand out of the hero photo into the portrait reception, campaign line,
+  // 8-frame dissolve into the vertical split with the typed line over the timber-slat treatment room, hairline wipe-out.
+  SCENES.V2V3 = { w: 1080, h: 1920, duration: 6, build(p) {
+    const R0 = { x: 53.33, y: 1839.77, w: 1265.33, h: 843.54 };
+    const FULL = { x: 0, y: 0, w: 1080, h: 1920 };
+    const still = el("img", "fill"); still.src = p.get("still");
+    const { f, img } = frame(R0, 16, "reception-desk.jpg");
+    img.style.transformOrigin = "50% 30%";
+    const scrim = el("div", "fill", { background: "linear-gradient(to bottom, rgba(18,32,86,0) 45%, rgba(18,32,86,0.6))" }, f);
+    const line = el("div", "title abs", { left: px(90), top: px(1170), width: px(900), fontSize: px(96), color: "#fff" }, f);
+    const typeLine = typed(line, [["More than a smile."]], "words");
+    const v3 = el("div", "fill", { background: "var(--canvas)", opacity: 0 });
+    const label = el("div", "label abs", { left: px(90), top: px(290), fontSize: px(26) }, v3);
+    label.textContent = "iSmile Dental Home";
+    const title = el("div", "title abs", { left: px(90), top: px(350), width: px(900), fontSize: px(96) }, v3);
+    const typeTitle = typed(title, [["A place to feel "], ["at\u00a0home.", "accent"]], "chars");
+    const pf = el("div", "frame", { left: px(90), top: px(760), width: px(900), height: px(1070), borderRadius: px(16) }, v3);
+    const pi = photo(pf, "ISDH_5803-scaled.jpg");
+    pi.style.transformOrigin = "50% 0%";
+    const rule = hairline(Number(p.get("ruleY") ?? 260));
+    return (t) => {
+      still.style.display = t < 0.8 ? "block" : "none";
+      const e = prog(t, 0, 0.8, EASE.expand);
+      place(f, lerpRect(R0, FULL, e));
+      f.style.borderRadius = px(16 * (1 - e));
+      img.style.transform = `scale(${1 + 0.08 * EASE.out(clamp(t / 3))})`;
+      scrim.style.opacity = prog(t, 0.5, 0.6, EASE.inOut);
+      typeLine(t, 0.9);
+      v3.style.opacity = prog(t, 3 - 8 / 30, 8 / 30, EASE.linear);
+      typeTitle(t, 3.25);
+      pi.style.transform = `scale(${1 + 0.04 * clamp((t - 2.7) / 3.3)}) translate3d(0, ${-1.5 * clamp((t - 2.7) / 3.3)}%, 0)`;
+      rule(t, 6 - 22 / 30, 22 / 30);
+    };
+  } };
+
+  // V7 replacement (9:16, 6 s): curtain lift, the practice line over the curved-ceiling treatment room (no people).
+  SCENES.V7 = { w: 1080, h: 1920, duration: 6, build(p) {
+    const lift = curtain(p.get("still"), 1920);
+    const label = el("div", "label abs", { left: px(90), top: px(300), fontSize: px(26) });
+    label.textContent = "The practice";
+    const title = el("div", "title abs", { left: px(90), top: px(356), width: px(900), fontSize: px(84) });
+    const typeTitle = typed(title, [["A familiar home for your care."]], "words");
+    const body = el("p", "body abs", { left: px(90), top: px(566), width: px(880), fontSize: px(34) });
+    body.textContent = "General dentists and specialists under one roof, so your care stays in a place you know, with people who know you.";
+    const { f, img } = frame({ x: 90, y: 840, w: 900, h: 990 }, 16, "ISDH_5799-scaled.jpg");
+    return (t) => {
+      lift(t, 0, 0.6);
+      reveal(label, t, 0.45, 16);
+      typeTitle(t, 0.7);
+      reveal(body, t, 1.5, 16);
+      const open = prog(t, 0.5, 1.1, EASE.reveal);
+      f.style.clipPath = `inset(0 ${100 * (1 - open)}% 0 0)`;
+      img.style.transform = `scale(${lerp(1.05, 1, open) + 0.03 * clamp((t - 1.6) / 4.4)})`;
+    };
+  } };
+
+  // V9 (9:16, 6 s + 20-frame navy-wipe pre-roll): the closing line (site text), then the end card, fading to black.
+  SCENES.V9 = { w: 1080, h: 1920, duration: 6 + 20 / 30, build() {
+    stage.style.background = "var(--navy)";
+    const head = el("div", "title abs", { left: px(90), top: px(720), width: px(900), fontSize: px(88), color: "#fff", fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.08 });
+    head.textContent = "Your next visit starts with a conversation.";
+    const layer = el("div");
+    const card = endCard(layer, 1080, { top: 600, size: 80, gapLogo: 56, gapLines: 16, padX: 90, ruleW: 420, gapRule: 44, btnH: 84, btnFont: 30, btnPad: 46, rise: 16 });
+    const black = el("div", "fill", { background: "#000", zIndex: 99 });
+    return (t) => {
+      const u = t - 20 / 30;
+      const hp = prog(u, -0.2, 0.7, EASE.reveal);
+      head.style.opacity = hp * (1 - prog(u, 2.6, 0.4, EASE.linear));
+      head.style.transform = `translate3d(0, ${16 * (1 - hp)}px, 0)`;
+      layer.style.opacity = prog(u, 2.6, 0.4, EASE.linear);
+      card(u, { logo: 3.0, l1: 3.3, l2: 3.9, rule: 4.5, ruleD: 0.6, btn: 4.7, nudge: 5.15 });
+      black.style.opacity = prog(u, 5.6, 0.4, EASE.linear);
+    };
+  } };
+
+  // ---------- boot ----------
+  const scene = SCENES[params.get("scene")];
+  stage.style.width = px(scene.w);
+  stage.style.height = px(scene.h);
+  window.sceneInfo = { w: scene.w, h: scene.h, duration: scene.duration };
+  const draw = scene.build(params);
+  window.renderAt = (t) => draw(t);
+  window.ready = (async () => {
+    await document.fonts.load("600 20px Poppins");
+    await document.fonts.load("italic 600 20px Poppins");
+    await document.fonts.load("500 20px Poppins");
+    await document.fonts.load("400 20px Poppins");
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((i) => i.decode()));
+    draw(0);
+    return true;
+  })();
+</script>
+</body>
+</html>

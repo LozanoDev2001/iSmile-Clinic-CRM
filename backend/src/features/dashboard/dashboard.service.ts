@@ -15,9 +15,10 @@ import { monthInstants, netRevenue, revenue } from "@backend/features/billing/re
 import { addMonths } from "@backend/features/reports/reports.service";
 import { assertPermission, can, recordScope, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
+import { localityOf, type Locality } from "@backend/features/locations/localities";
 import { MAX_CUSTOM_KPI_DAYS, kpiQuerySchema, scheduleQuerySchema } from "./dashboard.schema";
 import { dashboardRepository } from "./dashboard.repository";
-import type { ClinicKpi, ClinicKpis, DayLeadPerformance, LeadPerformance, DentistMonths, DentistSchedule, DentistToday, FrontDeskFollowUps, FrontDeskMoney, FrontDeskWeek, DentistProduction, MonthDaily, MonthLeads, MonthMoney, NavBadges, NewBooking, OwnerMonth, SourceCount } from "./dashboard.types";
+import type { ClinicKpi, ClinicKpis, DayLeadPerformance, LeadPerformance, DentistMonths, DentistSchedule, DentistToday, FrontDeskFollowUps, FrontDeskMoney, FrontDeskWeek, DentistProduction, MonthDaily, MonthLeads, MonthMoney, NavBadges, NewBooking, OwnerMonth, PatientGeography, SourceCount } from "./dashboard.types";
 
 /** Lead activities that mean someone reached out to the lead. */
 const CONTACT_ACTIVITIES = ["retry", "follow_up", "book_consult", "plan_sent", "won", "lost"] as const;
@@ -434,6 +435,89 @@ export async function getLeadTrend(user: AuthUser): Promise<MonthLeads[]> {
   const createdBy = tally(created.map((l) => l.createdAt));
   const wonBy = tally(won.map((l) => l.closedAt));
   return months.map((m) => ({ month: m, created: createdBy.get(m) ?? 0, won: wonBy.get(m) ?? 0 }));
+}
+
+/** A place with fewer patients than this is never shown on its own, so no patient can be singled out. */
+export const MIN_SHOWN_PATIENTS = 3;
+
+interface PlaceCount {
+  locality: Locality;
+  count: number;
+  noVisit: number;
+}
+
+type CityRow = { contact: { city: string | null; cityPsgc: string | null } };
+
+/** Patients per place, plus those outside Metro Manila with no city and those with no location at all. */
+function tallyOrigins(visited: CityRow[], noVisit: CityRow[]) {
+  const places = new Map<string, PlaceCount>();
+  let outsideUnspecified = 0;
+  let unknown = 0;
+  const rows = [...visited.map((r) => ({ ...r, waiting: 0 })), ...noVisit.map((r) => ({ ...r, waiting: 1 }))];
+  for (const { contact, waiting } of rows) {
+    const locality = localityOf(contact);
+    if (locality) {
+      const place = places.get(locality.psgc) ?? { locality, count: 0, noVisit: 0 };
+      place.count += 1;
+      place.noVisit += waiting;
+      places.set(locality.psgc, place);
+    } else if (contact.city?.trim()) outsideUnspecified += 1;
+    else unknown += 1;
+  }
+  return { places: [...places.values()], outsideUnspecified, unknown, all: rows.length, noVisit: noVisit.length };
+}
+
+/** Places too small to show; when only one on a side would be withheld the next smallest goes too, so the combined total never names a single place. */
+function withheldPlaces(places: PlaceCount[]): Set<PlaceCount> {
+  const withheld = new Set<PlaceCount>();
+  for (const inside of [true, false]) {
+    const side = places.filter((p) => p.locality.inside === inside).sort((a, b) => a.count - b.count);
+    const small = side.filter((p) => p.count < MIN_SHOWN_PATIENTS);
+    small.forEach((p) => withheld.add(p));
+    if (small.length === 1 && side.length > 1) withheld.add(side[1]);
+  }
+  return withheld;
+}
+
+const sumCounts = (places: PlaceCount[]) => places.reduce((sum, p) => sum + p.count, 0);
+
+/** Unique patients by home city, those with a completed visit in the dashboard period and those registered with none yet, with small places withheld server-side. */
+export async function getPatientGeography(user: AuthUser, rawQuery: unknown): Promise<PatientGeography> {
+  assertPermission(user, "dashboards.owner");
+  assertPermission(user, "patients.read");
+  const { custom, first, last } = kpiWindow(rawQuery);
+  const days = daysBetween(first, last) + 1;
+  const scope = recordScope(user);
+  const [start, end, previousStart] = [clinicInstant(first), clinicInstant(addDays(last, 1)), clinicInstant(addDays(first, -days))];
+  const [visitedNow, waitingNow, visitedBefore, waitingBefore] = await Promise.all([
+    dashboardRepository.visitedPatientCities(scope, start, end),
+    dashboardRepository.noVisitPatientCities(scope, end),
+    dashboardRepository.visitedPatientCities(scope, previousStart, start),
+    dashboardRepository.noVisitPatientCities(scope, start),
+  ]);
+  const now = tallyOrigins(visitedNow, waitingNow);
+  const before = tallyOrigins(visitedBefore, waitingBefore);
+  const previousBy = new Map(before.places.map((p) => [p.locality.psgc, p.count]));
+  const withheld = withheldPlaces(now.places);
+  const hidden = now.places.filter((p) => withheld.has(p));
+  const inside = sumCounts(now.places.filter((p) => p.locality.inside));
+  const locations = now.places
+    .filter((p) => !withheld.has(p))
+    .sort((a, b) => b.count - a.count || a.locality.name.localeCompare(b.locality.name))
+    .map(({ locality, count, noVisit }) => {
+      const previous = previousBy.get(locality.psgc) ?? 0;
+      const { psgc, name, province, regionName, lon, lat } = locality;
+      return { psgc, name, province, regionName, inside: locality.inside, lon, lat, count, noVisit, previous: previous >= MIN_SHOWN_PATIENTS ? previous : null };
+    });
+  return {
+    days,
+    custom,
+    from: first,
+    to: last,
+    totals: { all: now.all, allPrevious: before.all, noVisit: now.noVisit, inside, outside: now.all - inside - now.unknown, outsideUnspecified: now.outsideUnspecified, unknown: now.unknown },
+    combined: { inside: sumCounts(hidden.filter((p) => p.locality.inside)), outside: sumCounts(hidden.filter((p) => !p.locality.inside)) },
+    locations,
+  };
 }
 
 /** How this month's bookings came in (front desk, phone, walk-in, online, lead), most common first. */

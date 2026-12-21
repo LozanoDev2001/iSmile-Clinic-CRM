@@ -1,5 +1,7 @@
 import "server-only";
 import { prisma } from "@backend/lib/prisma";
+import { scopeWhere } from "@backend/features/patients/patients.repository";
+import type { RecordScope } from "@backend/lib/authorization";
 
 /** Dashboard queries cover one window of a single clinic; small enough to total in code. */
 export const dashboardRepository = {
@@ -55,6 +57,22 @@ export const dashboardRepository = {
     return prisma.appointment.findMany({
       where: { clinicId, status: "completed", startsAt: { gte: from, lt: to } },
       select: { patientId: true, dentist: { select: { fullName: true } } },
+    });
+  },
+
+  /** The contact city of each patient in scope with a completed visit in the window, one row per patient. */
+  visitedPatientCities(scope: RecordScope, from: Date, to: Date) {
+    return prisma.patient.findMany({
+      where: { ...scopeWhere(scope), appointments: { some: { status: "completed", startsAt: { gte: from, lt: to } } } },
+      select: { contact: { select: { city: true, cityPsgc: true } } },
+    });
+  },
+
+  /** The contact city of each patient in scope registered before `to` with no completed visit before it. */
+  noVisitPatientCities(scope: RecordScope, to: Date) {
+    return prisma.patient.findMany({
+      where: { ...scopeWhere(scope), createdAt: { lt: to }, appointments: { none: { status: "completed", startsAt: { lt: to } } } },
+      select: { contact: { select: { city: true, cityPsgc: true } } },
     });
   },
 
