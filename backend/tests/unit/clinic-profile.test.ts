@@ -24,6 +24,7 @@ const profile = (overrides: Partial<ClinicProfile> = {}): ClinicProfile => ({
   name: "iSmile Downtown",
   tagline: "Pediatrics · Family · Orthodontics",
   phone: "+63 2 8123 4567",
+  email: "hello@ismile.example",
   address: "12 Example St, Makati",
   vatRegistered: true,
   hours: WEEKDAYS.map((day) => ({ day, closed: day === "Sun", open: "09:00", close: "18:00" })),
@@ -56,7 +57,7 @@ describe("updateClinicProfile", () => {
     const { name, ...stored } = profile({ name: "iSmile Dental Home" });
     expect(mocks.repo.updateClinicProfile).toHaveBeenCalledWith(CLINIC_A, { name, settings: { signIn: SIGN_IN, profile: stored } }, {});
     expect(mocks.audit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "clinic.profile.updated", metadata: { changedFields: ["name", "tagline", "phone", "address", "hours"] } }),
+      expect.objectContaining({ action: "clinic.profile.updated", metadata: { changedFields: ["name", "tagline", "phone", "email", "address", "hours"] } }),
       {},
     );
   });

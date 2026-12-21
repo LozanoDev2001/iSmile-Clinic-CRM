@@ -43,6 +43,8 @@ export interface Cluster {
   n: number;
   /** Of n, patients with no completed visit yet. */
   waiting: number;
+  /** Open leads, on top of the n patients. */
+  leads: number;
   group: boolean;
 }
 
@@ -84,6 +86,7 @@ const EDGE = 4;
 const BIG_CITIES = new Set(["Quezon City", "Manila", "Caloocan", "Taguig"]);
 const CLIP_ID = "ncr-clip";
 const fmt = (n: number) => n.toLocaleString("en-PH");
+const people = (p: { count: number; leads: number }) => p.count + p.leads;
 
 type AnySelection<G extends BaseType, D> = Selection<G, D, BaseType, unknown>;
 
@@ -229,25 +232,27 @@ export function createBubbleMap(el: MapElements, geo: MapGeo, callbacks: MapCall
 
   function setPlaces(list: MapPlace[]) {
     places = project(list);
-    headScale.domain([0, Math.max(1, ...places.map((p) => p.count))]);
+    headScale.domain([0, Math.max(1, ...places.map(people))]);
   }
 
+  // Pins are sized and placed by patients and open leads together.
   function weighted(members: Located[]) {
-    const n = members.reduce((sum, m) => sum + m.count, 0);
-    const x = members.reduce((sum, m) => sum + transform.applyX(m.px) * m.count, 0) / n;
-    const y = members.reduce((sum, m) => sum + transform.applyY(m.py) * m.count, 0) / n;
-    return { x, y, n, waiting: members.reduce((sum, m) => sum + m.noVisit, 0) };
+    const all = members.reduce((sum, m) => sum + people(m), 0);
+    const x = members.reduce((sum, m) => sum + transform.applyX(m.px) * people(m), 0) / all;
+    const y = members.reduce((sum, m) => sum + transform.applyY(m.py) * people(m), 0) / all;
+    const total = (field: "count" | "noVisit" | "leads") => members.reduce((sum, m) => sum + m[field], 0);
+    return { x, y, all, n: total("count"), waiting: total("noVisit"), leads: total("leads") };
   }
 
   // Pins that would overlap on screen merge into a group, which splits again as the map zooms in.
   function cluster(): Cluster[] {
-    const items = places.map((p) => ({ p, x: transform.applyX(p.px), y: transform.applyY(p.py), r: head(p.count) })).sort((a, b) => b.r - a.r);
+    const items = places.map((p) => ({ p, x: transform.applyX(p.px), y: transform.applyY(p.py), r: head(people(p)) })).sort((a, b) => b.r - a.r);
     const out: { members: Located[]; x: number; y: number; r: number }[] = [];
     const close = (a: { x: number; y: number; r: number }, b: { x: number; y: number; r: number }) => Math.hypot(a.x - b.x, a.y - b.y) < (a.r + b.r) * MERGE_OVERLAP;
     const merge = (into: (typeof out)[number], members: Located[]) => {
       into.members.push(...members);
       const w = weighted(into.members);
-      Object.assign(into, { x: w.x, y: w.y, r: groupHead(w.n) });
+      Object.assign(into, { x: w.x, y: w.y, r: groupHead(w.all) });
     };
     for (const it of items) {
       const hit = out.find((c) => close(c, it));
@@ -262,7 +267,7 @@ export function createBubbleMap(el: MapElements, geo: MapGeo, callbacks: MapCall
     }
     return out.map((c) => {
       const w = weighted(c.members);
-      return { ...c, n: w.n, waiting: w.waiting, id: c.members.map((m) => m.id).sort().join("+"), group: c.members.length > 1 };
+      return { ...c, n: w.n, waiting: w.waiting, leads: w.leads, id: c.members.map((m) => m.id).sort().join("+"), group: c.members.length > 1 };
     });
   }
 
@@ -284,17 +289,25 @@ export function createBubbleMap(el: MapElements, geo: MapGeo, callbacks: MapCall
       icon.select("path.back").attr("d", pinPath(c.r)).attr("visibility", c.group ? "visible" : "hidden");
       icon.select("path.body").attr("d", pinPath(c.r)).attr("fill", c.group ? COLORS.pinDeep : COLORS.pin);
       icon.select("circle.ring").attr("cy", -h).attr("r", ring).attr("stroke-width", c.r * 0.18);
-      // The pale arc is the share with no visit yet, starting at the top of the head.
+      const all = c.n + c.leads;
+      // The pale arc is the share with no visit yet, starting at the top of the head; the lead arc closes the ring.
       icon
         .select("circle.waiting")
         .attr("cy", -h)
         .attr("r", ring)
         .attr("stroke-width", c.r * 0.18)
-        .attr("stroke-dasharray", `${(around * c.waiting) / c.n} ${around}`)
+        .attr("stroke-dasharray", `${(around * c.waiting) / all} ${around}`)
+        .attr("transform", `rotate(-90 0 ${-h})`);
+      icon
+        .select("circle.leads")
+        .attr("cy", -h)
+        .attr("r", ring)
+        .attr("stroke-width", c.r * 0.18)
+        .attr("stroke-dasharray", `0 ${(around * c.n) / all} ${(around * c.leads) / all} ${around}`)
         .attr("transform", `rotate(-90 0 ${-h})`);
       icon.select("circle.face").attr("cy", -h).attr("r", c.r * 0.64);
       icon.select("circle.halo").attr("cy", -h).attr("r", c.r + 4);
-      icon.select("text").attr("y", -h).attr("font-size", c.r >= 12 ? 11 : 9.5).text(fmt(c.n));
+      icon.select("text").attr("y", -h).attr("font-size", c.r >= 12 ? 11 : 9.5).text(fmt(all));
     });
   }
 
@@ -313,6 +326,7 @@ export function createBubbleMap(el: MapElements, geo: MapGeo, callbacks: MapCall
     icon.append("circle").attr("class", "face").attr("fill", "#fff");
     icon.append("circle").attr("class", "ring").attr("fill", "none").attr("stroke", COLORS.inside);
     icon.append("circle").attr("class", "waiting").attr("fill", "none").attr("stroke", "#B9CDE8");
+    icon.append("circle").attr("class", "leads").attr("fill", "none").attr("stroke", COLORS.lead);
     icon.append("circle").attr("class", "halo").attr("fill", "none").attr("stroke", COLORS.inside).attr("stroke-width", 1.5).style("stroke-opacity", 0);
     icon.append("text").attr("text-anchor", "middle").attr("dy", "0.36em").attr("font-weight", 600).attr("fill", COLORS.insideInk).style("font-variant-numeric", "tabular-nums").style("pointer-events", "none");
     enter
@@ -328,7 +342,7 @@ export function createBubbleMap(el: MapElements, geo: MapGeo, callbacks: MapCall
         activate(c);
       });
     const all = enter.merge(joined);
-    all.attr("aria-label", (c) => `${c.group ? `Group of ${c.members.length} nearby cities` : c.members[0].name}: ${fmt(c.n)} patients, ${fmt(c.waiting)} with no visit yet${c.group ? ". Press Enter to zoom in." : ""}`);
+    all.attr("aria-label", (c) => `${c.group ? `Group of ${c.members.length} nearby cities` : c.members[0].name}: ${fmt(c.n)} patients, ${fmt(c.waiting)} with no visit yet, ${fmt(c.leads)} open leads${c.group ? ". Press Enter to zoom in." : ""}`);
     all.sort((a, b) => a.y - b.y);
     drawPin(all);
     timed(all, duration).attr("transform", (c) => `translate(${c.x},${c.y})`);
@@ -458,7 +472,7 @@ export function createBubbleMap(el: MapElements, geo: MapGeo, callbacks: MapCall
   // A city reads its own figures, even when its pin is part of a group; one without a published count says nothing more.
   function hoverCity(c: City, e: MouseEvent) {
     const p = placeOf(c.id);
-    const own: Cluster | null = p ? { id: p.id, members: [p], x: transform.applyX(p.px), y: transform.applyY(p.py), r: head(p.count), n: p.count, waiting: p.noVisit, group: false } : null;
+    const own: Cluster | null = p ? { id: p.id, members: [p], x: transform.applyX(p.px), y: transform.applyY(p.py), r: head(people(p)), n: p.count, waiting: p.noVisit, leads: p.leads, group: false } : null;
     hoveredId = c.id;
     styleState();
     callbacks.onHover({ cluster: own, name: c.name, anchor: new DOMRect(e.clientX, e.clientY, 0, 0), box: el.root.getBoundingClientRect() });

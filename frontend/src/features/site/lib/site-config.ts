@@ -3,12 +3,11 @@ import { env } from "@backend/lib/env";
 import type { SocialNetwork } from "@/features/site/components/layout/social-icon";
 
 /**
- * Website details the CRM does not hold. Clinic name, phone, address, hours,
+ * Website details the CRM does not hold. Clinic name, phone, email, address, hours,
  * services and dentists come from the CRM; leave a value null until it is confirmed.
  */
 export const siteConfig = {
   url: env.APP_URL.replace(/\/+$/, ""),
-  email: null as string | null,
   social: [
     { label: "Facebook", href: "https://www.facebook.com/ISmiledentalhome/" },
     { label: "Instagram", href: "https://www.instagram.com/ismiledentalhome/" },

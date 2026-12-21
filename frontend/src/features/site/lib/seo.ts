@@ -25,7 +25,7 @@ export function dentistJsonLd({ clinic }: PublicSiteData) {
     url: siteConfig.url,
     ...(clinic.tagline && { description: clinic.tagline }),
     ...(clinic.phone && { telephone: clinic.phone }),
-    ...(siteConfig.email && { email: siteConfig.email }),
+    ...(clinic.email && { email: clinic.email }),
     ...(clinic.address && { address: clinic.address }),
     ...(openDays.length && {
       openingHoursSpecification: openDays.map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: SCHEMA_DAYS[h.day], opens: h.open, closes: h.close })),

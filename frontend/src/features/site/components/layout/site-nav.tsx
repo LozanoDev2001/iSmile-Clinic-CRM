@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef, useState } from "react";
+import { type MouseEvent, useRef, useState } from "react";
 import { buttonClasses } from "@/features/site/components/ui/button-link";
 import { telHref } from "@/features/site/lib/format";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,14 @@ export function SiteNav({ phone }: { phone: string }) {
   };
   const closeMenu = () => menuRef.current?.close();
 
+  // Clicking the link for the page you're already on scrolls back to the top.
+  const scrollTopIfCurrent = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (pathname !== href) return;
+    event.preventDefault();
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+  };
+
   return (
     <>
       <nav aria-label="Main" className="hidden lg:block">
@@ -30,6 +38,7 @@ export function SiteNav({ phone }: { phone: string }) {
               <li key={item.href}>
                 <Link
                   href={item.href}
+                  onClick={(event) => scrollTopIfCurrent(event, item.href)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "border-b py-1 text-[0.875rem] whitespace-nowrap transition-colors xl:text-[0.95rem]",
@@ -82,7 +91,10 @@ export function SiteNav({ phone }: { phone: string }) {
               <li key={item.href} className="border-b border-line">
                 <Link
                   href={item.href}
-                  onClick={closeMenu}
+                  onClick={(event) => {
+                    closeMenu();
+                    scrollTopIfCurrent(event, item.href);
+                  }}
                   aria-current={isActive(pathname, item.href) ? "page" : undefined}
                   className="flex items-baseline gap-5 py-4 font-editorial text-[1.75rem] leading-tight font-medium tracking-[-0.03em] aria-[current=page]:text-brand-700"
                 >

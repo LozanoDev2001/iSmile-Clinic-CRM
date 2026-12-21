@@ -437,51 +437,63 @@ export async function getLeadTrend(user: AuthUser): Promise<MonthLeads[]> {
   return months.map((m) => ({ month: m, created: createdBy.get(m) ?? 0, won: wonBy.get(m) ?? 0 }));
 }
 
-/** A place with fewer patients than this is never shown on its own, so no patient can be singled out. */
+/** A place outside Metro Manila with fewer patients than this is not shown on its own, so no patient can be singled out. */
 export const MIN_SHOWN_PATIENTS = 3;
 
 interface PlaceCount {
   locality: Locality;
   count: number;
   noVisit: number;
+  leads: number;
 }
 
 type CityRow = { contact: { city: string | null; cityPsgc: string | null } };
 
-/** Patients per place, plus those outside Metro Manila with no city and those with no location at all. */
-function tallyOrigins(visited: CityRow[], noVisit: CityRow[]) {
+/** Patients and open leads per place, plus patients outside Metro Manila with no city and those with no location at all. */
+function tallyOrigins(visited: CityRow[], noVisit: CityRow[], leads: CityRow[] = []) {
   const places = new Map<string, PlaceCount>();
+  const placeOf = (locality: Locality) => {
+    const place = places.get(locality.psgc) ?? { locality, count: 0, noVisit: 0, leads: 0 };
+    places.set(locality.psgc, place);
+    return place;
+  };
   let outsideUnspecified = 0;
   let unknown = 0;
+  let leadsInside = 0;
+  let leadsUnplaced = 0;
   const rows = [...visited.map((r) => ({ ...r, waiting: 0 })), ...noVisit.map((r) => ({ ...r, waiting: 1 }))];
   for (const { contact, waiting } of rows) {
     const locality = localityOf(contact);
     if (locality) {
-      const place = places.get(locality.psgc) ?? { locality, count: 0, noVisit: 0 };
+      const place = placeOf(locality);
       place.count += 1;
       place.noVisit += waiting;
-      places.set(locality.psgc, place);
     } else if (contact.city?.trim()) outsideUnspecified += 1;
     else unknown += 1;
   }
-  return { places: [...places.values()], outsideUnspecified, unknown, all: rows.length, noVisit: noVisit.length };
+  for (const { contact } of leads) {
+    const locality = localityOf(contact);
+    if (!locality) {
+      leadsUnplaced += 1;
+      continue;
+    }
+    placeOf(locality).leads += 1;
+    if (locality.inside) leadsInside += 1;
+  }
+  return { places: [...places.values()], outsideUnspecified, unknown, all: rows.length, noVisit: noVisit.length, leads: leads.length, leadsInside, leadsUnplaced };
 }
 
-/** Places too small to show; when only one on a side would be withheld the next smallest goes too, so the combined total never names a single place. */
+/** Small places outside Metro Manila (every Metro Manila city is listed); when only one would be withheld the next smallest goes too, so the combined total never names a single place. */
 function withheldPlaces(places: PlaceCount[]): Set<PlaceCount> {
-  const withheld = new Set<PlaceCount>();
-  for (const inside of [true, false]) {
-    const side = places.filter((p) => p.locality.inside === inside).sort((a, b) => a.count - b.count);
-    const small = side.filter((p) => p.count < MIN_SHOWN_PATIENTS);
-    small.forEach((p) => withheld.add(p));
-    if (small.length === 1 && side.length > 1) withheld.add(side[1]);
-  }
+  const outside = places.filter((p) => !p.locality.inside).sort((a, b) => a.count + a.leads - (b.count + b.leads));
+  const withheld = new Set(outside.filter((p) => p.count + p.leads < MIN_SHOWN_PATIENTS));
+  if (withheld.size === 1 && outside.length > 1) withheld.add(outside[1]);
   return withheld;
 }
 
-const sumCounts = (places: PlaceCount[]) => places.reduce((sum, p) => sum + p.count, 0);
+const sumCounts = (places: PlaceCount[], field: "count" | "leads" = "count") => places.reduce((sum, p) => sum + p[field], 0);
 
-/** Unique patients by home city, those with a completed visit in the dashboard period and those registered with none yet, with small places withheld server-side. */
+/** Unique patients by home city, those with a completed visit in the dashboard period and those registered with none yet, plus open leads created in the period, with small places withheld server-side. */
 export async function getPatientGeography(user: AuthUser, rawQuery: unknown): Promise<PatientGeography> {
   assertPermission(user, "dashboards.owner");
   assertPermission(user, "patients.read");
@@ -489,13 +501,16 @@ export async function getPatientGeography(user: AuthUser, rawQuery: unknown): Pr
   const days = daysBetween(first, last) + 1;
   const scope = recordScope(user);
   const [start, end, previousStart] = [clinicInstant(first), clinicInstant(addDays(last, 1)), clinicInstant(addDays(first, -days))];
-  const [visitedNow, waitingNow, visitedBefore, waitingBefore] = await Promise.all([
+  // Leads belong to no dentist, so only users who see every record and may read leads get them.
+  const withLeads = !scope.assigneeId && can(user, "leads.read");
+  const [visitedNow, waitingNow, visitedBefore, waitingBefore, leadsNow] = await Promise.all([
     dashboardRepository.visitedPatientCities(scope, start, end),
     dashboardRepository.noVisitPatientCities(scope, end),
     dashboardRepository.visitedPatientCities(scope, previousStart, start),
     dashboardRepository.noVisitPatientCities(scope, start),
+    withLeads ? dashboardRepository.openLeadCities(scope.clinicId, start, end) : [],
   ]);
-  const now = tallyOrigins(visitedNow, waitingNow);
+  const now = tallyOrigins(visitedNow, waitingNow, leadsNow);
   const before = tallyOrigins(visitedBefore, waitingBefore);
   const previousBy = new Map(before.places.map((p) => [p.locality.psgc, p.count]));
   const withheld = withheldPlaces(now.places);
@@ -503,19 +518,19 @@ export async function getPatientGeography(user: AuthUser, rawQuery: unknown): Pr
   const inside = sumCounts(now.places.filter((p) => p.locality.inside));
   const locations = now.places
     .filter((p) => !withheld.has(p))
-    .sort((a, b) => b.count - a.count || a.locality.name.localeCompare(b.locality.name))
-    .map(({ locality, count, noVisit }) => {
+    .sort((a, b) => b.count - a.count || b.leads - a.leads || a.locality.name.localeCompare(b.locality.name))
+    .map(({ locality, count, noVisit, leads }) => {
       const previous = previousBy.get(locality.psgc) ?? 0;
       const { psgc, name, province, regionName, lon, lat } = locality;
-      return { psgc, name, province, regionName, inside: locality.inside, lon, lat, count, noVisit, previous: previous >= MIN_SHOWN_PATIENTS ? previous : null };
+      return { psgc, name, province, regionName, inside: locality.inside, lon, lat, count, noVisit, leads, previous: previous >= MIN_SHOWN_PATIENTS ? previous : null };
     });
   return {
     days,
     custom,
     from: first,
     to: last,
-    totals: { all: now.all, allPrevious: before.all, noVisit: now.noVisit, inside, outside: now.all - inside - now.unknown, outsideUnspecified: now.outsideUnspecified, unknown: now.unknown },
-    combined: { inside: sumCounts(hidden.filter((p) => p.locality.inside)), outside: sumCounts(hidden.filter((p) => !p.locality.inside)) },
+    totals: { all: now.all, allPrevious: before.all, noVisit: now.noVisit, inside, outside: now.all - inside - now.unknown, outsideUnspecified: now.outsideUnspecified, unknown: now.unknown, leads: now.leads, leadsInside: now.leadsInside, leadsUnplaced: now.leadsUnplaced },
+    combined: { inside: sumCounts(hidden.filter((p) => p.locality.inside)), outside: sumCounts(hidden.filter((p) => !p.locality.inside)), leads: sumCounts(hidden, "leads") },
     locations,
   };
 }

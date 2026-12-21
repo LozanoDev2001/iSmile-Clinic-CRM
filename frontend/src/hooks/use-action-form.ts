@@ -6,6 +6,7 @@ import { useForm, type DefaultValues, type FieldValues, type Path, type Resolver
 import { toast } from "sonner";
 import type { z } from "zod";
 import type { ActionResult } from "@backend/lib/api/response";
+import type { ErrorPayload } from "@backend/lib/errors/error-codes";
 import { callAction } from "@/lib/call-action";
 
 interface UseActionFormOptions<TSchema extends z.ZodType<FieldValues, FieldValues>, TData> {
@@ -14,6 +15,8 @@ interface UseActionFormOptions<TSchema extends z.ZodType<FieldValues, FieldValue
   /** A Server Action returning ActionResult. Redirects thrown by it navigate away. */
   action: (values: z.output<TSchema>) => Promise<ActionResult<TData> | undefined | void>;
   onSuccess?: (data: TData) => void;
+  /** Runs after a failed result has been mapped onto the form. */
+  onError?: (error: ErrorPayload) => void;
   /** Toast the server's success message (default true). */
   toastOnSuccess?: boolean;
   resetOnSuccess?: boolean;
@@ -32,6 +35,7 @@ export function useActionForm<TSchema extends z.ZodType<FieldValues, FieldValues
   defaultValues,
   action,
   onSuccess,
+  onError,
   toastOnSuccess = true,
   resetOnSuccess = false,
   sessionRequired = true,
@@ -68,6 +72,7 @@ export function useActionForm<TSchema extends z.ZodType<FieldValues, FieldValues
       }
       if (!mapped) form.setError("root", { type: "server", message });
       toast.error(message);
+      onError?.(result.error);
     } finally {
       inFlight.current = false;
     }

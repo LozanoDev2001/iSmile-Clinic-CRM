@@ -18,6 +18,9 @@ function findBrandAsset(name: string): string | null {
 /** Path of the clinic logo file in public/brand/, or null when none has been added. */
 export const clinicLogoSrc = () => findBrandAsset("ismile-logo");
 
+/** Clinic logo recoloured for dark surfaces (white wordmark, orange accents kept), or null when none exists. */
+export const clinicLogoLightSrc = () => findBrandAsset("ismile-logo-light");
+
 /** iSmile Dental Home logo — expects public/brand/ismile-logo.(svg|png|webp). */
 export function ClinicLogo({ className }: { className?: string }) {
   const src = findBrandAsset("ismile-logo");

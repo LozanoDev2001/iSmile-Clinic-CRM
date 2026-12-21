@@ -76,6 +76,15 @@ export const dashboardRepository = {
     });
   },
 
+  /** The contact city of each open lead created in the window whose contact is not a patient yet, one row per contact. */
+  openLeadCities(clinicId: string, from: Date, to: Date) {
+    return prisma.lead.findMany({
+      where: { clinicId, status: "open", createdAt: { gte: from, lt: to }, contact: { patient: null } },
+      distinct: ["contactId"],
+      select: { contact: { select: { city: true, cityPsgc: true } } },
+    });
+  },
+
   bookingSources(clinicId: string, from: Date, to: Date) {
     return prisma.appointment.groupBy({ by: ["bookingSource"], where: { clinicId, createdAt: { gte: from, lt: to }, status: { not: "cancelled" } }, _count: true });
   },

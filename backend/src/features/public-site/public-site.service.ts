@@ -36,7 +36,7 @@ export async function getPublicSiteData(clinicId: string): Promise<PublicSiteDat
   ]);
   if (!clinicRow) throw Errors.notFound("clinic");
 
-  const { name, tagline, phone, address, hours } = clinicProfileFrom(clinicRow.name, clinicRow.settings);
+  const { name, tagline, phone, email, address, hours } = clinicProfileFrom(clinicRow.name, clinicRow.settings);
   const allCategories = treatmentCategoriesFrom(clinicRow.settings);
   const activeCategories = allCategories.filter((c) => c.active);
   const categoryByKey = new Map(activeCategories.map((c) => [c.key, { key: c.key, slug: slugify(c.label) || slugify(c.key), label: c.label }]));
@@ -87,5 +87,5 @@ export async function getPublicSiteData(clinicId: string): Promise<PublicSiteDat
   const usedCategories = new Set(services.map((s) => s.categorySlug));
   const categories = [...categoryByKey.values(), OTHER_CATEGORY].filter((c) => usedCategories.has(c.slug));
 
-  return { clinic: { name, tagline, phone, address, hours }, categories, services, dentists };
+  return { clinic: { name, tagline, phone, email, address, hours }, categories, services, dentists };
 }

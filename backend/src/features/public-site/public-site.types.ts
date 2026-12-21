@@ -5,6 +5,7 @@ export interface PublicClinic {
   name: string;
   tagline: string;
   phone: string;
+  email: string;
   address: string;
   hours: OpeningHours[];
 }

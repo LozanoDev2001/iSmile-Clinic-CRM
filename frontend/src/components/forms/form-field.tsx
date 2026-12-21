@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 interface FormTextFieldProps<T extends FieldValues> extends Omit<ComponentProps<typeof Input>, "form" | "name"> {
   form: UseFormReturn<T, unknown, unknown>;
@@ -11,6 +12,8 @@ interface FormTextFieldProps<T extends FieldValues> extends Omit<ComponentProps<
   label: string;
   description?: ReactNode;
   labelAction?: ReactNode;
+  /** Decorative icon rendered inside the input on the left. */
+  startAdornment?: ReactNode;
   /** Rendered inside the input on the right, e.g. a show-password toggle. */
   endAdornment?: ReactNode;
 }
@@ -22,6 +25,7 @@ export function FormTextField<T extends FieldValues>({
   label,
   description,
   labelAction,
+  startAdornment,
   endAdornment,
   ...inputProps
 }: FormTextFieldProps<T>) {
@@ -34,7 +38,7 @@ export function FormTextField<T extends FieldValues>({
       aria-invalid={!!error || undefined}
       aria-describedby={error ? errorId : undefined}
       {...inputProps}
-      className={endAdornment ? `${inputProps.className ?? ""} pr-12` : inputProps.className}
+      className={cn(inputProps.className, startAdornment && "pl-11", endAdornment && "pr-12")}
       {...form.register(name)}
     />
   );
@@ -44,10 +48,15 @@ export function FormTextField<T extends FieldValues>({
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         {labelAction}
       </div>
-      {endAdornment ? (
+      {startAdornment || endAdornment ? (
         <div className="relative">
+          {startAdornment ? (
+            <div aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+              {startAdornment}
+            </div>
+          ) : null}
           {input}
-          <div className="absolute inset-y-0 right-1.5 flex items-center">{endAdornment}</div>
+          {endAdornment ? <div className="absolute inset-y-0 right-1.5 flex items-center">{endAdornment}</div> : null}
         </div>
       ) : (
         input

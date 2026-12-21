@@ -25,6 +25,8 @@ export const COLORS = {
   outsideInk: "#6B3B00",
   outsideSoft: "#FDE3BD",
   unknown: "#9AA6B6",
+  /** Open leads, not patients yet. */
+  lead: "#7C5CD6",
   ink: "#0E2A47",
   muted: "#46566B",
   soft: "#5E6B7E",

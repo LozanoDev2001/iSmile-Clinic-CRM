@@ -100,9 +100,9 @@ export default async function ContactPage() {
                 )}
               </DetailRow>
               <DetailRow term="Email" step={ROW_STEPS[2]}>
-                {siteConfig.email ? (
-                  <a href={`mailto:${siteConfig.email}`} className={`text-lg break-all ${underlined}`}>
-                    {siteConfig.email}
+                {clinic.email ? (
+                  <a href={`mailto:${clinic.email}`} className={`text-lg break-all ${underlined}`}>
+                    {clinic.email}
                   </a>
                 ) : (
                   <Placeholder>Clinic email address</Placeholder>

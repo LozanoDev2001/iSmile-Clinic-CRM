@@ -99,7 +99,7 @@ export function ContactForm({ phone, connected, services }: { phone: string; con
             <input {...props("email")} type="email" inputMode="email" autoComplete="email" placeholder="name@example.com" value={values.email} onChange={(e) => update("email", e.target.value)} />
           </LineControl>
         </Field>
-        <Field id="phone" label="Phone number" error={errors.phone}>
+        <Field id="phone" label="Phone number" required error={errors.phone}>
           <LineControl invalid={invalid("phone")}>
             <input {...props("phone")} type="tel" inputMode="tel" autoComplete="tel" placeholder="e.g. 0917 123 4567" value={values.phone} onChange={(e) => update("phone", e.target.value)} />
           </LineControl>
@@ -107,7 +107,7 @@ export function ContactForm({ phone, connected, services }: { phone: string; con
         {services.length > 0 && (
           <Field id="service" label="Service of interest" error={errors.service} className="sm:col-span-2">
             <LineControl invalid={invalid("service")}>
-              <select {...props("service")} value={values.service} onChange={(e) => update("service", e.target.value)} className={cn(props("service").className, "cursor-pointer pr-8")}>
+              <select {...props("service")} value={values.service} onChange={(e) => update("service", e.target.value)} className={cn(props("service").className, "cursor-pointer pr-8 pl-3")}>
                 <option value="">Not sure yet</option>
                 {services.map((s) => (
                   <option key={s} value={s}>

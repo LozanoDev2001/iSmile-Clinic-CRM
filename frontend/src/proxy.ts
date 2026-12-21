@@ -14,10 +14,10 @@ const { auth } = NextAuth(authConfig);
 
 const SESSION_COOKIE = /^(__Secure-)?authjs\.session-token/;
 
-// Only the public Contact page embeds a third-party frame (the Google map).
-const MAP_FRAME_PATH = "/contact";
+// Allowed on every page: client-side navigation keeps the CSP of the first document loaded.
+const MAP_FRAME_SRC = "frame-src https://www.google.com";
 
-function buildCsp(nonce: string, allowMapFrame: boolean) {
+function buildCsp(nonce: string) {
   const isDev = process.env.NODE_ENV === "development";
   return [
     "default-src 'self'",
@@ -27,7 +27,7 @@ function buildCsp(nonce: string, allowMapFrame: boolean) {
     "img-src 'self' blob: data:",
     "font-src 'self'",
     `connect-src 'self'${isDev ? " ws:" : ""}`,
-    ...(allowMapFrame ? ["frame-src https://www.google.com"] : []),
+    MAP_FRAME_SRC,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -65,7 +65,7 @@ export default auth((req) => {
 
   const requestId = crypto.randomUUID();
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCsp(nonce, pathname === MAP_FRAME_PATH);
+  const csp = buildCsp(nonce);
 
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-request-id", requestId);

@@ -17,6 +17,8 @@ export const clinicProfileSchema = z.object({
   name: z.string().trim().min(2, "Enter the clinic name").max(120),
   tagline: z.string().trim().max(120),
   phone: z.string().trim().max(40),
+  // Missing in profiles saved before the field existed.
+  email: z.union([z.literal(""), z.email("Enter a valid email address, e.g. clinic@example.com")]).default(""),
   address: z.string().trim().max(255),
   // Missing in profiles saved before the switch existed; VAT-registered is the usual case.
   vatRegistered: z.boolean().default(true),

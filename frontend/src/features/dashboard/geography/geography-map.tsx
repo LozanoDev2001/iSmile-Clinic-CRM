@@ -196,6 +196,7 @@ export default function GeographyMap({ places, totalAll, highlight, selected, fo
         <div className="flex flex-col gap-1">
           <LegendRow pin={<LegendPin color={COLORS.pin} />}>Blue ring · visited in this period</LegendRow>
           <LegendRow pin={<LegendPin color={COLORS.pin} waiting />}>Pale part · no visit yet</LegendRow>
+          <LegendRow pin={<LegendPin color={COLORS.pin} leads />}>Purple part · open leads</LegendRow>
           <span className="hidden @min-[640px]:contents">
             <LegendRow pin={<LegendPin color={COLORS.pinDeep} stacked />}>Nearby group · click to expand</LegendRow>
           </span>
@@ -224,7 +225,7 @@ function LegendRow({ pin, children }: { pin: ReactNode; children: ReactNode }) {
   );
 }
 
-function LegendPin({ color, waiting = false, stacked = false }: { color: string; waiting?: boolean; stacked?: boolean }) {
+function LegendPin({ color, waiting = false, leads = false, stacked = false }: { color: string; waiting?: boolean; leads?: boolean; stacked?: boolean }) {
   const pin = "M0,0C-1.5,-4 -5,-7.9 -5,-10.8A5,5 0 1 1 5,-10.8C5,-7.9 1.5,-4 0,0Z";
   return (
     <svg viewBox="-7 -17 16 18" className="h-[18px] w-4 shrink-0" aria-hidden>
@@ -233,6 +234,7 @@ function LegendPin({ color, waiting = false, stacked = false }: { color: string;
       <circle cy={-10.8} r={2.8} fill="#fff" />
       <circle cy={-10.8} r={3.8} fill="none" stroke={COLORS.inside} strokeWidth={1.1} />
       {waiting ? <circle cy={-10.8} r={3.8} fill="none" stroke="#B9CDE8" strokeWidth={1.1} strokeDasharray="10 30" transform="rotate(-90 0 -10.8)" /> : null}
+      {leads ? <circle cy={-10.8} r={3.8} fill="none" stroke={COLORS.lead} strokeWidth={1.1} strokeDasharray="0 14 10 30" transform="rotate(-90 0 -10.8)" /> : null}
     </svg>
   );
 }
@@ -247,7 +249,7 @@ function BubbleTip({ hover, totalAll }: { hover: BubbleHover; totalAll: number }
     return (
       <TipBox left={left} top={top} above={above}>
         <div className="text-sm leading-snug font-medium">{hover.name}</div>
-        <div className="mt-1 text-[#5E6B7E]">Not shown: fewer than 3 patients in this period, or none.</div>
+        <div className="mt-1 text-[#5E6B7E]">No patients or open leads in this period.</div>
       </TipBox>
     );
   }
@@ -287,6 +289,8 @@ function BubbleTip({ hover, totalAll }: { hover: BubbleHover; totalAll: number }
         <dd className="text-right">{formatCount(cluster.n - cluster.waiting)}</dd>
         <dt className="text-[#5E6B7E]">No visit yet</dt>
         <dd className="text-right">{formatCount(cluster.waiting)}</dd>
+        <dt className="text-[#5E6B7E]">Open leads</dt>
+        <dd className="text-right">{formatCount(cluster.leads)}</dd>
         <dt className="text-[#5E6B7E]">Share of all patients</dt>
         <dd className="text-right">{shareText(cluster.n, totalAll)}</dd>
         {change === null ? null : (

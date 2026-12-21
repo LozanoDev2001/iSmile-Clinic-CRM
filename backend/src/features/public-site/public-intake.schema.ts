@@ -142,7 +142,7 @@ export interface BookingRequestInput {
 export const contactSchema = z.object({
   fullName: name,
   email: z.email("Enter a valid email address, e.g. name@example.com."),
-  phone: z.union([z.literal(""), phone]),
+  phone,
   service: z.string().trim().max(100),
   message: z.string().trim().min(10, "Please tell us a little more (at least 10 characters).").max(2000, "Please keep your message under 2,000 characters."),
   consent,

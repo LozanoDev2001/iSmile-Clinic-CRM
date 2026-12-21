@@ -39,11 +39,13 @@ export interface GeographyLocation {
   count: number;
   /** Of count, patients with no completed visit yet. */
   noVisit: number;
+  /** Open leads created in the period who are not patients yet; not part of count. */
+  leads: number;
   /** Patients in the previous window, or null when either window is too small to compare safely. */
   previous: number | null;
 }
 
-/** Unique patients by where they live: those with a completed visit in the dashboard period and those registered with no visit yet. */
+/** Unique patients by where they live: those with a completed visit in the dashboard period and those registered with no visit yet, plus open leads apart. */
 export interface PatientGeography {
   days: number;
   custom: boolean;
@@ -61,9 +63,15 @@ export interface PatientGeography {
     outsideUnspecified: number;
     /** No location on record at all. */
     unknown: number;
+    /** Open leads created in the period who are not patients yet, wherever they live; not part of the patient figures. */
+    leads: number;
+    /** Of leads, those inside Metro Manila. */
+    leadsInside: number;
+    /** Of leads, those with no recognised city, so on no map pin or ranking row. */
+    leadsUnplaced: number;
   };
   /** Patients from places too small to show on their own, combined per side so no place can be singled out. */
-  combined: { inside: number; outside: number };
+  combined: { inside: number; outside: number; leads: number };
   locations: GeographyLocation[];
 }
 

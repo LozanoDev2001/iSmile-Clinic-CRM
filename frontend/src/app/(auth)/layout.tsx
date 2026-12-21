@@ -1,68 +1,68 @@
 import type { ReactNode } from "react";
+import Image from "next/image";
+import Link from "next/link";
 import { ClinicLogo, VendorLogo } from "@/components/shared/brand-logos";
-import { outfit } from "@/lib/fonts";
+import { HOME_HERO, PHOTO_QUALITY } from "@/features/site/content/photos";
+import { siteSans } from "@/features/site/lib/fonts";
 import { cn } from "@/lib/utils";
 
 /**
- * Split-screen auth shell (login, forgot / reset password).
- * Below lg: logo → card → footer, stacked and centred. lg+: logo, tagline and footer left, card right.
+ * Auth shell (login, forgot / reset password) in the public website's theme.
+ * Below lg: logo, form and footer stacked. lg+: the same column left, the clinic photo with the tagline right.
  */
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <main
       className={cn(
-        outfit.className,
-        "auth-bg",
-        "relative isolate flex min-h-dvh flex-1 flex-col items-center gap-4 overflow-x-hidden px-4 pt-[max(22px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))] text-[#10305A] sm:justify-center sm:gap-6 sm:px-8 sm:py-10",
-        "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,540px)] lg:items-center lg:gap-12 lg:pt-11 lg:pr-[6vw] lg:pb-10 lg:pl-[4vw]",
+        siteSans.variable,
+        "site grid min-h-dvh flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]",
+        // Shared CRM components (buttons, focus rings) pick up the website's indigo here.
+        "[--primary:var(--color-brand-700)] [--ring:var(--color-brand-700)]",
       )}
     >
-      <AuthBackground />
+      <div className="flex min-w-0 flex-col px-5 pt-[max(20px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] sm:px-10 lg:px-[clamp(2.5rem,5vw,5.5rem)] lg:py-8">
+        <header className="flex items-center justify-between gap-4">
+          <Link href="/" aria-label="iSmile Dental Home website" className="rounded-soft">
+            <ClinicLogo className="w-[150px] min-[360px]:w-[160px] sm:w-[180px] desk:w-[200px]" />
+          </Link>
+          <Link href="/" className="group inline-flex items-center gap-2 text-sm font-medium text-ink-soft transition-colors hover:text-brand-700">
+            <span aria-hidden="true" className="inline-block transition-transform duration-200 group-hover:-translate-x-1">
+              ←
+            </span>
+            Back to website
+          </Link>
+        </header>
 
-      <section aria-label="About iSmile CRM" className="contents lg:flex lg:min-w-0 lg:flex-col lg:justify-between lg:gap-8 lg:self-stretch">
-        <div className="order-1 lg:order-none lg:self-start">
-          <ClinicLogo />
+        <div className="flex flex-1 items-center py-10 sm:py-14">
+          <div className="mx-auto w-full max-w-[440px] desk:max-w-[480px]">
+            <p className="site-label mb-4 text-clay-ink">Staff portal</p>
+            {children}
+          </div>
         </div>
-        <div className="hidden flex-col gap-[22px] pl-[2vw] lg:flex">
-          <h1 className="text-[30px] xl:text-[clamp(40px,3.4vw,64px)] leading-[1.08] font-semibold tracking-[-0.025em]">
+
+        <footer className="flex flex-col items-center gap-3 border-t border-line pt-5 text-sm text-subtle sm:flex-row sm:flex-wrap sm:justify-between">
+          <p>Need help? Contact your clinic administrator.</p>
+          <p className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap">
+            Custom CRM by <VendorLogo className="h-5 lg:h-6" />
+          </p>
+        </footer>
+      </div>
+
+      <aside aria-label="About iSmile CRM" className="relative hidden overflow-hidden lg:sticky lg:top-4 lg:m-4 lg:ml-0 lg:block lg:h-[calc(100dvh-2rem)] lg:self-start lg:rounded-soft">
+        <Image src={HOME_HERO.src} alt="" fill priority sizes="55vw" quality={PHOTO_QUALITY} className="object-cover" />
+        <div aria-hidden className="absolute inset-0 bg-[linear-gradient(to_top,rgb(18_32_86/0.92)_0%,rgb(18_32_86/0.55)_45%,rgb(18_32_86/0.05)_80%)]" />
+        <div className="absolute inset-x-0 bottom-0 p-[clamp(2.5rem,4vw,4rem)] text-white">
+          <p className="site-label text-brand-200">iSmile CRM</p>
+          <p className="mt-5 text-[clamp(2.25rem,1rem+2.6vw,4rem)] leading-[1.04] font-medium tracking-[-0.035em]">
             Every patient answered.
             <br />
-            Every chair filled.
-          </h1>
-          <p className="text-[clamp(16px,1.15vw,22px)] leading-[1.45] text-[#24405F]">
+            <em className="text-brand-200">Every chair filled.</em>
+          </p>
+          <p className="mt-6 max-w-[34rem] text-lead text-white/85">
             A simpler way to manage your clinic, team, and patient relationships.
           </p>
         </div>
-        <div className="order-3 inline-flex items-center gap-2.5 text-[13px] sm:text-sm lg:order-none lg:self-start lg:pl-[1vw] lg:text-base">
-          Custom CRM by <VendorLogo />
-        </div>
-      </section>
-
-      <div className="order-2 flex w-full max-w-[540px] min-w-0 flex-col gap-4 sm:gap-[22px] lg:order-none lg:max-w-none">
-        <div className="rounded-[20px] border border-white/90 bg-[linear-gradient(150deg,rgba(255,255,255,.88)_0%,rgba(255,255,255,.72)_100%)] px-5 pt-6 pb-3.5 shadow-[0_30px_70px_rgba(16,48,90,.14),inset_0_1px_0_rgba(255,255,255,.95)] backdrop-blur-[20px] backdrop-saturate-[1.6] max-[359px]:px-4 sm:rounded-3xl sm:px-9 sm:pt-9 sm:pb-5 lg:px-10 lg:pt-[34px] lg:pb-[22px] desk:px-12 desk:pt-11 desk:pb-[26px]">
-          {children}
-        </div>
-        <p className="text-center text-[13px] text-[#24405F] sm:text-sm lg:text-base">Need help? Contact your clinic administrator.</p>
-      </div>
+      </aside>
     </main>
-  );
-}
-
-/** Animated aqua blobs and soft white waves. Decorative only. */
-function AuthBackground() {
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-      <div className="auth-blob auth-b1" />
-      <div className="auth-blob auth-b2" />
-      <div className="auth-blob auth-b3" />
-      <div className="auth-blob auth-b4" />
-      <svg className="absolute -inset-x-[8%] -inset-y-[4%] h-[108%] w-[116%]" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none">
-        <path className="auth-wave auth-w1" d="M0 610 C 260 520, 480 700, 760 640 S 1180 470, 1440 560 L 1440 900 L 0 900 Z" fill="#FFFFFF" opacity=".38" />
-        <path className="auth-wave auth-w2" d="M0 700 C 300 640, 520 820, 820 760 S 1220 640, 1440 700 L 1440 900 L 0 900 Z" fill="#FFFFFF" opacity=".42" />
-        <path className="auth-wave auth-w3" d="M520 0 C 640 120, 820 150, 980 90 S 1240 10, 1440 70 L 1440 0 Z" fill="#FFFFFF" opacity=".45" />
-        <path className="auth-wave auth-w4" d="M0 330 C 200 260, 360 380, 560 330 S 900 190, 1100 260" stroke="#FFFFFF" strokeWidth="70" strokeLinecap="round" opacity=".22" />
-        <path className="auth-wave auth-w5" d="M760 900 C 900 760, 1100 720, 1440 780" stroke="#FFFFFF" strokeWidth="40" opacity=".35" />
-      </svg>
-    </div>
   );
 }

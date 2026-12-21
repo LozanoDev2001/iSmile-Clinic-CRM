@@ -55,6 +55,7 @@ export function ClinicProfileForm({ profile, servicesOffered, canEdit }: ClinicP
           <FormTextField form={form} name="name" label="Clinic name" autoComplete="organization" className={inputClass} />
           <FormTextField form={form} name="tagline" label="Tagline" placeholder="e.g. Pediatrics · Family · Orthodontics" className={inputClass} />
           <FormTextField form={form} name="phone" label="Clinic phone" type="tel" placeholder="e.g. +63 2 8123 4567" autoComplete="tel" className={inputClass} />
+          <FormTextField form={form} name="email" label="Clinic email" type="email" placeholder="e.g. hello@clinic.com" autoComplete="email" className={inputClass} />
           <FormTextField form={form} name="address" label="Address" placeholder="Street, city" autoComplete="street-address" className={inputClass} />
         </div>
 

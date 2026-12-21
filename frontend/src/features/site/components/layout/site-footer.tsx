@@ -80,9 +80,9 @@ export function SiteFooter({ site }: { site: PublicSiteData }) {
                   )}
                 </p>
                 <p>
-                  {siteConfig.email ? (
-                    <a href={`mailto:${siteConfig.email}`} className={link}>
-                      {siteConfig.email}
+                  {clinic.email ? (
+                    <a href={`mailto:${clinic.email}`} className={link}>
+                      {clinic.email}
                     </a>
                   ) : (
                     <Placeholder>Clinic email</Placeholder>
@@ -115,10 +115,10 @@ export function SiteFooter({ site }: { site: PublicSiteData }) {
         </div>
 
         <div className="mt-20 flex flex-col gap-4 border-t border-white/20 pt-6 text-sm text-white/50 md:flex-row md:items-center md:justify-between">
-          <p className="flex items-center gap-2">
+          <p className="flex items-center gap-1.5 text-white/70">
             Designed &amp; Developed by
-            <a href={CRWD_URL} target="_blank" rel="noopener noreferrer" aria-label="crwd on Facebook">
-              <Image src="/brand/crwd-logo-trimmed.png" alt="crwd" width={3430} height={869} unoptimized className="h-5 w-auto" />
+            <a href={CRWD_URL} target="_blank" rel="noopener noreferrer" aria-label="crwd on Facebook" className="opacity-80 transition-opacity hover:opacity-100">
+              <Image src="/brand/crwd-logo-trimmed.png" alt="crwd" width={3430} height={869} unoptimized className="h-3.5 w-auto translate-y-px" />
             </a>
           </p>
           <ul className="flex flex-wrap gap-x-6 gap-y-2">

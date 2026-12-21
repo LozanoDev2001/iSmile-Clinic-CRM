@@ -44,7 +44,7 @@ const DRAFT_ID = "00000000-0000-4000-8000-e00000000001";
 const frontDesk = makeUser("FRONT_DESK");
 const accounts = makeUser("ACCOUNTS");
 
-const profile = { name: "iSmile Dental Home", tagline: "", phone: "+63 2 8123 4567", address: "Makati", vatRegistered: true, hours: WEEKDAYS.map((day) => ({ day, closed: day === "Sun", open: "09:00", close: "18:00" })) };
+const profile = { name: "iSmile Dental Home", tagline: "", phone: "+63 2 8123 4567", email: "", address: "Makati", vatRegistered: true, hours: WEEKDAYS.map((day) => ({ day, closed: day === "Sun", open: "09:00", close: "18:00" })) };
 const facts = { profile, services: [{ name: "Oral prophylaxis (cleaning)", price: 1300 }], products: [] };
 const output = { reply: "Hi Carla! We have Tue 10 Nov, 9:00 AM with Dr. Ana Reyes. Shall I book it?", summary: "New lead asking about cleaning on Saturday", intent: "booking", next_step: "book", slot_id: "S1", handover: false, handover_reason: "" };
 const reply = (text: string, patch: Record<string, unknown> = {}) => ({ model: MIA_MODEL, stop_reason: "end_turn", content: [{ type: "text", text }], usage: { input_tokens: 1200, output_tokens: 150 }, ...patch });

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useId,
   useMemo,
   useState,
   type KeyboardEvent,
@@ -27,13 +26,19 @@ interface Series {
   key: Metric;
   label: string;
   color: string;
+  mark: "bar" | "line";
 }
 
-// Drawn in this order, so the largest series (total) sits behind the others; the areas overlap, they are not stacked.
+// Total and converted are side-by-side bars per date; terminated is a dotted trend line over them.
 const SERIES: Series[] = [
-  { key: "total", label: "Total Leads", color: "#2879CE" },
-  { key: "converted", label: "Converted Leads", color: "#24AB83" },
-  { key: "terminated", label: "Terminated Leads", color: "#DF6666" },
+  { key: "total", label: "Total Leads", color: "#2479BD", mark: "bar" },
+  { key: "converted", label: "Converted Leads", color: "#24A88B", mark: "bar" },
+  {
+    key: "terminated",
+    label: "Terminated Leads",
+    color: "#D16C6C",
+    mark: "line",
+  },
 ];
 
 const TARGET_STEPS = 4;
@@ -55,6 +60,12 @@ const THIRD = 3;
 // The tooltip sits beside the crosshair and is clamped inside the plot.
 const TOOLTIP_WIDTH = 196;
 const TOOLTIP_GAP = 12;
+// Each bar takes this share of its date slot, capped so sparse ranges keep slim bars.
+const BAR_SHARE = "32%";
+const BAR_MAX_WIDTH = 10;
+// Bars rise one after another, capped so long ranges still finish quickly.
+const BAR_STAGGER_MS = 14;
+const BAR_STAGGER_MAX_MS = 420;
 
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const dayMonth = new Intl.DateTimeFormat("en-GB", {
@@ -165,7 +176,6 @@ function Chart({
   spansYears,
   hasActivity,
 }: ChartProps) {
-  const gradientId = useId();
   const [active, setActive] = useState<number | null>(null);
   const n = buckets.length;
   const highest = Math.max(
@@ -178,19 +188,21 @@ function Chart({
     { length: top / step + 1 },
     (_, i) => top - step * i,
   );
-  const x = (i: number) => (n > 1 ? (i / (n - 1)) * BOX : BOX / 2);
+  // Each bucket owns an equal slot; x is the slot's centre.
+  const slot = BOX / Math.max(1, n);
+  const x = (i: number) => (i + 0.5) * slot;
   const y = (value: number) => BOX - (value / top) * BOX;
   const labelStride = Math.max(1, Math.ceil(n / MAX_LABELS));
   const plot = { left: PLOT_LEFT, right: PLOT_RIGHT };
+  const plotBox = { ...plot, top: PLOT_TOP, bottom: AXIS_HEIGHT };
   const shown = active === null ? null : buckets[active];
+  const bars = visible.filter((s) => s.mark === "bar");
+  const lines = SERIES.filter((s) => s.mark === "line");
 
   const pick = (e: PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.min(
-      1,
-      Math.max(0, (e.clientX - rect.left) / rect.width),
-    );
-    setActive(n > 1 ? Math.round(ratio * (n - 1)) : 0);
+    const ratio = (e.clientX - rect.left) / rect.width;
+    setActive(Math.min(n - 1, Math.max(0, Math.floor(ratio * n))));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const moves: Record<string, number> = {
@@ -213,22 +225,62 @@ function Chart({
         Number of leads
       </span>
       <div
+        className="absolute rounded-lg bg-linear-to-b from-[#F1F7FE] to-[#F1F7FE]/0"
+        style={plotBox}
+        aria-hidden
+      />
+      <div
         className="absolute flex flex-col justify-between"
-        style={{ ...plot, top: PLOT_TOP, bottom: AXIS_HEIGHT }}
+        style={plotBox}
         aria-hidden
       >
         {ticks.map((tick) => (
-          <span key={tick} className="relative border-t border-[#EDF0F4]">
+          <span
+            key={tick}
+            className={cn(
+              "relative border-t",
+              tick === 0
+                ? "border-[#DDE3EB]"
+                : "border-dashed border-[#E9EDF2]",
+            )}
+          >
             <span className="absolute top-0 -translate-x-full -translate-y-1/2 pr-2 text-[11px] text-[#5E6B7E] tabular-nums">
               {count(tick)}
             </span>
           </span>
         ))}
       </div>
+      <div className="absolute" style={plotBox} aria-hidden>
+        {buckets.map((bucket, i) => (
+          <div
+            key={bucket.from}
+            className={cn(
+              "absolute inset-y-0 flex items-end justify-center gap-[3px] rounded-md transition-[opacity,background-color] duration-200 motion-reduce:transition-none",
+              active === i && "bg-[#2479BD]/[0.07]",
+              active !== null && active !== i && "opacity-60",
+            )}
+            style={{ left: `${i * slot}%`, width: `${slot}%` }}
+          >
+            {bars.map((s) => (
+              <span
+                key={s.key}
+                className="report-rise rounded-t-[3px]"
+                style={{
+                  width: BAR_SHARE,
+                  maxWidth: BAR_MAX_WIDTH,
+                  height: `${BOX - y(bucket[s.key])}%`,
+                  background: s.color,
+                  animationDelay: `${Math.min(i * BAR_STAGGER_MS, BAR_STAGGER_MAX_MS)}ms`,
+                }}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
       <svg
         viewBox={`0 0 ${BOX} ${BOX}`}
         preserveAspectRatio="none"
-        className="report-reveal absolute overflow-visible"
+        className="report-reveal pointer-events-none absolute overflow-visible"
         style={{
           ...plot,
           top: PLOT_TOP,
@@ -237,22 +289,7 @@ function Chart({
         }}
         aria-hidden
       >
-        <defs>
-          {SERIES.map((s) => (
-            <linearGradient
-              key={s.key}
-              id={`${gradientId}-${s.key}`}
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="1"
-            >
-              <stop offset="0" stopColor={s.color} stopOpacity=".3" />
-              <stop offset="1" stopColor={s.color} stopOpacity=".01" />
-            </linearGradient>
-          ))}
-        </defs>
-        {SERIES.map((s) => {
+        {lines.map((s) => {
           // A single bucket is drawn as a level line across the plot.
           const points: Point[] =
             n > 1
@@ -261,28 +298,20 @@ function Chart({
                   [0, y(buckets[0]?.[s.key] ?? 0)],
                   [BOX, y(buckets[0]?.[s.key] ?? 0)],
                 ];
-          const line = smoothPath(points);
-          const isVisible = visible.includes(s);
           return (
-            <g
+            <path
               key={s.key}
+              d={smoothPath(points)}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={2}
+              strokeDasharray="1 5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
               className="transition-opacity duration-300 motion-reduce:transition-none"
-              style={{ opacity: isVisible ? 1 : 0 }}
-            >
-              <path
-                d={`${line} L${points[points.length - 1][0]},${BOX} L${points[0][0]},${BOX} Z`}
-                fill={`url(#${gradientId}-${s.key})`}
-              />
-              <path
-                d={line}
-                fill="none"
-                stroke={s.color}
-                strokeWidth={2.5}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            </g>
+              style={{ opacity: visible.includes(s) ? 1 : 0 }}
+            />
           );
         })}
       </svg>
@@ -300,7 +329,7 @@ function Chart({
         tabIndex={0}
         aria-label="Lead performance chart. Use the left and right arrow keys to read each point."
         className="absolute touch-pan-y rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1D5296]"
-        style={{ ...plot, top: PLOT_TOP, bottom: AXIS_HEIGHT }}
+        style={plotBox}
         onPointerMove={pick}
         onPointerDown={pick}
         onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
@@ -310,23 +339,20 @@ function Chart({
       >
         {shown && active !== null ? (
           <>
-            <span
-              className="pointer-events-none absolute top-0 bottom-0 border-l border-dashed border-[#B8C2CF]"
-              style={{ left: `${x(active)}%` }}
-              aria-hidden
-            />
-            {visible.map((s) => (
-              <span
-                key={s.key}
-                className="pointer-events-none absolute box-border size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white"
-                style={{
-                  left: `${x(active)}%`,
-                  top: `${y(shown[s.key])}%`,
-                  borderColor: s.color,
-                }}
-                aria-hidden
-              />
-            ))}
+            {lines
+              .filter((s) => visible.includes(s))
+              .map((s) => (
+                <span
+                  key={s.key}
+                  className="pointer-events-none absolute box-border size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white"
+                  style={{
+                    left: `${x(active)}%`,
+                    top: `${y(shown[s.key])}%`,
+                    borderColor: s.color,
+                  }}
+                  aria-hidden
+                />
+              ))}
             <div
               role="status"
               className="pointer-events-none absolute top-0 z-10 flex flex-col gap-1 rounded-xl border border-[#E3E8EF] bg-white px-3 py-2 text-[11px] leading-[1.4] text-[#46566B] shadow-lg"
@@ -347,8 +373,15 @@ function Chart({
               {visible.map((s) => (
                 <span key={s.key} className="flex items-center gap-2">
                   <span
-                    className="size-2 rounded-full"
-                    style={{ background: s.color }}
+                    className={
+                      s.mark === "bar"
+                        ? "size-2 rounded-[2px]"
+                        : "w-2.5 border-t-2 border-dotted"
+                    }
+                    style={{
+                      background: s.mark === "bar" ? s.color : undefined,
+                      borderColor: s.color,
+                    }}
                   />
                   <span className="flex-1">{s.label}</span>
                   <span className="font-semibold text-[#0E2A47] tabular-nums">
@@ -463,11 +496,19 @@ export function LeadPerformancePanel({
                   on ? "text-[#46566B]" : "text-[#A3AEBD] line-through",
                 )}
               >
-                <span
-                  className="h-[3px] w-4 rounded-full"
-                  style={{ background: on ? s.color : "#C9D1DC" }}
-                  aria-hidden
-                />
+                {s.mark === "bar" ? (
+                  <span
+                    className="size-2.5 rounded-[3px]"
+                    style={{ background: on ? s.color : "#C9D1DC" }}
+                    aria-hidden
+                  />
+                ) : (
+                  <span
+                    className="w-4 border-t-2 border-dotted"
+                    style={{ borderColor: on ? s.color : "#C9D1DC" }}
+                    aria-hidden
+                  />
+                )}
                 {s.label}
               </button>
             </li>

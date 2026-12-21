@@ -117,7 +117,7 @@ describe("services", () => {
 });
 
 describe("Mia", () => {
-  const profile = { name: "iSmile Dental Home", tagline: "", phone: "", address: "Makati", vatRegistered: true, hours: [] };
+  const profile = { name: "iSmile Dental Home", tagline: "", phone: "", email: "", address: "Makati", vatRegistered: true, hours: [] };
   const system = buildSystemPrompt(DEFAULT_MIA_SETTINGS, { profile, services: [{ name: "Oral prophylaxis (cleaning)", price: 1300 }], products: [{ name: "Mouthwash", price: 250 }] });
 
   it("lists services without prices, products, VAT or HMO", () => {
