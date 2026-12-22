@@ -26,9 +26,9 @@ export function MarkDoneButton({ conversationId }: { conversationId: string }) {
       onClick={done}
       disabled={pending}
       aria-label="Mark as done"
-      className="grid h-[52px] place-items-center rounded-full bg-white disabled:opacity-60"
+      className="grid h-10 place-items-center rounded-full bg-white disabled:opacity-60"
     >
-      <CircleCheck className="size-5" aria-hidden />
+      <CircleCheck className="size-4" aria-hidden />
     </button>
   );
 }

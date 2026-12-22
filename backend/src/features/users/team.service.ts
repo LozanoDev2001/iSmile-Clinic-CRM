@@ -26,7 +26,8 @@ import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit, type AuditAction } from "@backend/lib/logging/audit";
 import { prisma } from "@backend/lib/prisma";
 import { NotificationOutbox } from "@backend/features/notifications/notifications.service";
-import { assertProviderExitConfirmed, ensureDentistProfile, isProviderRole } from "@backend/features/providers/providers.service";
+import { assertProviderExitConfirmed, ensureDentistProfile, isProviderRole, positionsFrom } from "@backend/features/providers/providers.service";
+import { settingsRepository } from "@backend/features/settings/settings.repository";
 import { ACCESS_LOG_PAGE_SIZE, TEAM_PAGE_SIZE, accessLogQuerySchema, memberIdSchema, teamSearchSchema, updateMemberSchema } from "./user.schema";
 import { usersRepository, type TeamMemberRow } from "./users.repository";
 import type {
@@ -60,26 +61,42 @@ function canEditRole(actor: AuthUser, role: Role) {
   return can(actor, "users.update") && ASSIGNABLE_ROLES[actor.role].includes(role);
 }
 
-function toTeamMember(actor: AuthUser, row: TeamMemberRow): TeamMember {
+/** Position labels and photo URLs for a set of rows, in two small queries; photos are served by /api/team/:id/photo, never inlined. */
+async function memberExtras(clinicId: string, rows: TeamMemberRow[]) {
+  const [clinic, photos] = await Promise.all([settingsRepository.findClinicSettings(clinicId), rows.length ? usersRepository.photoVersions(clinicId, rows.map((r) => r.id)) : []]);
+  return {
+    positions: new Map(positionsFrom(clinic?.settings).map((p) => [p.key, p.label])),
+    photos: new Map(photos.map((p) => [p.id, `/api/team/${p.id}/photo?v=${p.updatedAt.getTime()}`])),
+  };
+}
+
+type MemberExtras = Awaited<ReturnType<typeof memberExtras>>;
+
+function toTeamMember(actor: AuthUser, row: TeamMemberRow, extras: MemberExtras): TeamMember {
   const role = roleOf(row);
+  const provider = isProviderRole(role) ? row.dentistProfile : null;
   return {
     id: row.id,
     name: row.fullName,
     email: row.email,
     role,
     jobTitle: row.jobTitle,
+    position: (provider?.position && extras.positions.get(provider.position)) || null,
+    photoUrl: extras.photos.get(row.id) ?? null,
     staffCode: row.staffCode,
     status: row.status === "disabled" ? "DEACTIVATED" : row.status === "invited" ? "INVITED" : "ACTIVE",
     locked: row.status === "suspended",
     lastLoginAt: row.securitySessions[0]?.createdAt ?? null,
     editable: row.id !== actor.id && canEditRole(actor, role),
-    provider: isProviderRole(role) && row.dentistProfile ? { bookable: row.dentistProfile.bookable, servicesConfigured: row.dentistProfile._count.services > 0 } : null,
+    provider: provider ? { bookable: provider.bookable, servicesConfigured: provider._count.services > 0 } : null,
   };
 }
 
 export async function getTeamOverview(actor: AuthUser): Promise<TeamOverview> {
   assertPermission(actor, "users.read");
-  const members = (await usersRepository.listTeam(actor.clinicId)).map((row) => toTeamMember(actor, row));
+  const rows = await usersRepository.listTeam(actor.clinicId);
+  const extras = await memberExtras(actor.clinicId, rows);
+  const members = rows.map((row) => toTeamMember(actor, row, extras));
   return { members, activeCount: members.filter((m) => m.status === "ACTIVE").length };
 }
 
@@ -108,7 +125,16 @@ export async function searchTeam(actor: AuthUser, input: unknown): Promise<TeamP
     skip: page * TEAM_PAGE_SIZE,
     take: TEAM_PAGE_SIZE + 1,
   });
-  return { members: rows.slice(0, TEAM_PAGE_SIZE).map((row) => toTeamMember(actor, row)), hasMore: rows.length > TEAM_PAGE_SIZE };
+  const pageRows = rows.slice(0, TEAM_PAGE_SIZE);
+  const extras = await memberExtras(actor.clinicId, pageRows);
+  return { members: pageRows.map((row) => toTeamMember(actor, row, extras)), hasMore: rows.length > TEAM_PAGE_SIZE };
+}
+
+/** A teammate's photo for the Team screens; anyone may load their own, others need users.read. */
+export async function getMemberPhoto(actor: AuthUser, userId: string): Promise<string | null> {
+  const { userId: id } = memberIdSchema.parse({ userId });
+  if (id !== actor.id) assertPermission(actor, "users.read");
+  return (await usersRepository.findPhoto(actor.clinicId, id))?.photo ?? null;
 }
 
 async function findMemberInScope(actor: AuthUser, userId: string) {
@@ -123,7 +149,7 @@ export async function getMemberAccess(actor: AuthUser, input: MemberIdInput): Pr
   const { userId } = memberIdSchema.parse(input);
   const user = await findMemberInScope(actor, userId);
   return {
-    member: toTeamMember(actor, user),
+    member: toTeamMember(actor, user, await memberExtras(actor.clinicId, [user])),
     access: effectiveAccess(user.role, user.roleGrants, user.overrides),
     fixedAccess: FIXED_ACCESS_ROLES.includes(user.role),
   };
@@ -255,7 +281,7 @@ const LOGGED_ACTIONS: Record<LogType, AuditAction[]> = {
   permissions: [AUDIT_ACTIONS.USER_ACCESS_CHANGED],
   status: [AUDIT_ACTIONS.USER_ACTIVATED, AUDIT_ACTIONS.USER_DEACTIVATED, AUDIT_ACTIONS.USER_LOCKED, AUDIT_ACTIONS.USER_UNLOCKED],
   sign_in: [AUDIT_ACTIONS.SESSIONS_REVOKED, AUDIT_ACTIONS.PASSWORD_RESET_REQUESTED],
-  policies: [AUDIT_ACTIONS.SIGN_IN_RULES_UPDATED, AUDIT_ACTIONS.CLINICAL_SPECIALTIES_UPDATED],
+  policies: [AUDIT_ACTIONS.SIGN_IN_RULES_UPDATED, AUDIT_ACTIONS.CLINICAL_SPECIALTIES_UPDATED, AUDIT_ACTIONS.CLINICAL_POSITIONS_UPDATED],
   clinical: [
     AUDIT_ACTIONS.PROVIDER_PROFILE_UPDATED,
     AUDIT_ACTIONS.PROVIDER_SCHEDULE_UPDATED,
@@ -311,6 +337,8 @@ function describe(action: string, who: string, target: string, meta: Meta): Pick
       return { text: `${who} updated the sign-in rules`, tone: "change" };
     case AUDIT_ACTIONS.CLINICAL_SPECIALTIES_UPDATED:
       return { text: `${who} updated the clinical specialties list`, tone: "change" };
+    case AUDIT_ACTIONS.CLINICAL_POSITIONS_UPDATED:
+      return { text: `${who} updated the clinical positions list`, tone: "change" };
     case AUDIT_ACTIONS.PROVIDER_PROFILE_UPDATED:
       return { text: who === target ? `${who} updated their clinical profile` : `${who} updated ${target}’s clinical profile`, tone: "change" };
     case AUDIT_ACTIONS.PROVIDER_SCHEDULE_UPDATED:

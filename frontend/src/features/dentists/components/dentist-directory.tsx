@@ -12,7 +12,7 @@ interface DirectoryProps {
 
 function DentistList({ dentists, location }: DirectoryProps) {
   return (
-    <ul className="flex flex-col gap-1.5 p-3">
+    <ul className="flex flex-col gap-1 p-2">
       {dentists.map((d) => {
         const selected = d.id === location.dentist;
         return (
@@ -21,16 +21,18 @@ function DentistList({ dentists, location }: DirectoryProps) {
               href={boardHref({ ...location, dentist: d.id })}
               aria-current={selected ? "page" : undefined}
               className={cn(
-                "flex min-h-[88px] items-center gap-4 rounded-xl border p-4 transition-colors duration-150 motion-reduce:transition-none",
+                "flex items-center gap-2.5 rounded-xl border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
                 focusRing,
                 selected ? "border-[#A8C9F2] bg-[#EAF2FF]" : "border-transparent hover:bg-[#F3F6FA]",
               )}
             >
-              <Avatar name={d.name} letters={2} className="size-12 text-base" />
-              <span className="flex min-w-0 flex-col gap-1">
-                <span className="truncate text-[15px] font-semibold">{d.name}</span>
-                <span className="truncate text-[13px] text-[#64748B]">{d.designation ?? "Designation not set"}</span>
-                <span className="truncate text-[13px] text-[#64748B]">
+              <Avatar name={d.name} letters={2} className="size-9 text-xs" />
+              <span className="flex min-w-0 flex-col">
+                <span className="line-clamp-2 text-sm leading-snug font-semibold" title={d.name}>
+                  {d.name}
+                </span>
+                <span className="truncate text-xs text-[#64748B]">{d.designation ?? "Designation not set"}</span>
+                <span className="truncate text-xs text-[#64748B]">
                   {plural(d.serviceCount, "service")} · {plural(d.appointmentCount, "appointment")}
                 </span>
               </span>
@@ -64,11 +66,11 @@ export function DentistDirectory({ dentists, location }: DirectoryProps) {
       </details>
 
       <section aria-labelledby="dental-team-heading" className={cn(cardClass, "hidden lg:block")}>
-        <div className="flex items-baseline justify-between gap-3 border-b border-[#E1E7EF] px-6 py-5">
-          <h2 id="dental-team-heading" className="text-base font-semibold">
+        <div className="flex items-baseline justify-between gap-2 border-b border-[#E1E7EF] px-4 py-3.5">
+          <h2 id="dental-team-heading" className="text-[15px] font-semibold">
             Dental team
           </h2>
-          <span className="text-[13px] text-[#64748B]">{plural(dentists.length, "dentist")}</span>
+          <span className="text-xs text-[#64748B]">{plural(dentists.length, "dentist")}</span>
         </div>
         <div className="max-h-[calc(100vh-240px)] overflow-y-auto">
           <DentistList dentists={dentists} location={location} />

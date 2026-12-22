@@ -34,9 +34,14 @@ export interface PublicDentist {
   id: string;
   slug: string;
   name: string;
+  /** Post-nominal letters, e.g. "DMD, FPPDSI". */
+  credentials: string | null;
+  /** Label from the clinic position list, e.g. "Head Dentist". */
+  position: string | null;
   designation: string | null;
   specialty: string | null;
-  qualifications: string | null;
+  education: string[];
+  affiliations: string[];
   /** A validated data:image URL, or null when no photo was uploaded. */
   photo: string | null;
   treatmentAreas: string[];

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "@backend/config/permissions";
-import { DEFAULT_SPECIALTIES } from "@backend/features/providers/providers.types";
+import { DEFAULT_POSITIONS, DEFAULT_SPECIALTIES } from "@backend/features/providers/providers.types";
 import { serviceCompatibility } from "@backend/features/providers/service-compatibility";
 import { treatmentAreaKeys } from "@backend/features/providers/treatment-areas";
 import { CLINIC_A, CLINIC_B, makeUser, userIdFor } from "../helpers/fixtures";
@@ -25,7 +25,7 @@ vi.mock("@backend/lib/logging/audit", async (importOriginal) => ({
 }));
 vi.mock("@backend/lib/prisma", () => ({ prisma: { $transaction: (fn: (tx: unknown) => unknown) => fn({}) } }));
 
-const { activeSpecialties, assertProviderExitConfirmed, getClinicalProfile, previewClinicalProfileImpact, saveClinicalProfile, setInvitedClinicalProfile, specialtiesFrom, updateSpecialties } = await import(
+const { activeSpecialties, assertProviderExitConfirmed, getClinicalProfile, previewClinicalProfileImpact, saveClinicalProfile, setInvitedClinicalProfile, specialtiesFrom, updatePositions, updateSpecialties } = await import(
   "@backend/features/providers/providers.service"
 );
 
@@ -91,7 +91,35 @@ describe("specialty list", () => {
   });
 });
 
+describe("position list", () => {
+  it("adds a position, keeps the defaults and audits it as a positions change", async () => {
+    const next = await updatePositions(owner, [...DEFAULT_POSITIONS, { label: "Resident Dentist", active: true }]);
+    expect(next.at(-1)).toEqual({ key: "resident_dentist", label: "Resident Dentist", active: true });
+    expect(mocks.settings.setSettingsField).toHaveBeenCalledWith(CLINIC_A, {}, "clinical", "positions", next, {});
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "clinic.positions.updated" }), {});
+  });
+
+  it("refuses to drop a position profiles may use", async () => {
+    await expect(updatePositions(owner, DEFAULT_POSITIONS.slice(1))).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+});
+
 describe("saveClinicalProfile", () => {
+  it("saves a position from the list with credentials and memberships", async () => {
+    await saveClinicalProfile(owner, save({ position: "head_dentist", credentials: " DMD, FPPDSI ", affiliations: "Member, PDA" }));
+    expect(mocks.providers.saveProfile.mock.calls[0][2]).toMatchObject({ position: "head_dentist", credentials: "DMD, FPPDSI", affiliations: "Member, PDA" });
+  });
+
+  it("refuses an unknown or switched-off position, unless the profile already had it", async () => {
+    await expect(saveClinicalProfile(owner, save({ position: "janitor" }))).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    const off = DEFAULT_POSITIONS.map((p) => ({ ...p, active: p.key !== "consultant" }));
+    mocks.settings.findClinicSettings.mockResolvedValue({ name: "iSmile", settings: { clinical: { positions: off } } });
+    await expect(saveClinicalProfile(owner, save({ position: "consultant" }))).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    mocks.providers.findProfile.mockResolvedValue(profile({ position: "consultant" }));
+    await saveClinicalProfile(owner, save({ position: "consultant", credentials: "DMD" }));
+    expect(mocks.providers.saveProfile).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps legacy practice areas on a normal save and clears them only after review", async () => {
     mocks.providers.findProfile.mockResolvedValue(profile({ practiceAreas: ["general_dentistry", "orthodontics"] }));
     mocks.catalog.findActiveByIds.mockResolvedValue([
@@ -211,42 +239,48 @@ describe("invited dentist clinical setup", () => {
 
   it("saves a specialist with their recognised specialty as a bookable profile", async () => {
     withList(list);
-    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "specialist", primarySpecialty: "orthodontics", serviceIds: [] }, {} as never);
-    expect(mocks.providers.saveProfile).toHaveBeenCalledWith(CLINIC_A, DENTIST_ID, { bookable: true, designation: "specialist", qualifications: null, primarySpecialty: "orthodontics", practiceAreas: [], serviceIds: [] }, {});
+    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "specialist", primarySpecialty: "orthodontics", position: null, credentials: null, serviceIds: [] }, {} as never);
+    expect(mocks.providers.saveProfile).toHaveBeenCalledWith(CLINIC_A, DENTIST_ID, { bookable: true, designation: "specialist", qualifications: null, position: null, credentials: null, affiliations: null, primarySpecialty: "orthodontics", practiceAreas: [], serviceIds: [] }, {});
   });
 
   it("never gives a general dentist a specialty", async () => {
     withList(list);
-    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "general", primarySpecialty: "orthodontics", serviceIds: [] }, {} as never);
+    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "general", primarySpecialty: "orthodontics", position: null, credentials: null, serviceIds: [] }, {} as never);
     expect(mocks.providers.saveProfile).toHaveBeenCalledWith(CLINIC_A, DENTIST_ID, expect.objectContaining({ designation: "general", primarySpecialty: null }), {});
   });
 
   it("refuses switched-off or unknown specialties and writes nothing", async () => {
     withList(list);
-    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "specialist", primarySpecialty: "oral_surgery", serviceIds: [] }, {} as never)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
-    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "specialist", primarySpecialty: "implant_dentistry", serviceIds: [] }, {} as never)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "specialist", primarySpecialty: "oral_surgery", position: null, credentials: null, serviceIds: [] }, {} as never)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: "specialist", primarySpecialty: "implant_dentistry", position: null, credentials: null, serviceIds: [] }, {} as never)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(mocks.providers.saveProfile).not.toHaveBeenCalled();
   });
 
+  it("saves a chosen position and credentials, and refuses a position not on the list", async () => {
+    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, position: "consultant", credentials: "DMD", serviceIds: [] }, {} as never);
+    expect(mocks.providers.saveProfile).toHaveBeenCalledWith(CLINIC_A, DENTIST_ID, expect.objectContaining({ position: "consultant", credentials: "DMD" }), {});
+    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, position: "janitor", credentials: null, serviceIds: [] }, {} as never)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
   it("leaves the default profile alone when nothing was chosen", async () => {
-    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, serviceIds: [] }, {} as never);
+    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, position: null, credentials: null, serviceIds: [] }, {} as never);
     expect(mocks.providers.saveProfile).not.toHaveBeenCalled();
   });
 
   it("saves chosen services from the price list, once each", async () => {
     mocks.catalog.findActiveByIds.mockResolvedValue([{ id: SERVICE_A, kind: "service" }]);
-    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, serviceIds: [SERVICE_A, SERVICE_A] }, {} as never);
+    await setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, position: null, credentials: null, serviceIds: [SERVICE_A, SERVICE_A] }, {} as never);
     expect(mocks.catalog.findActiveByIds).toHaveBeenCalledWith(CLINIC_A, [SERVICE_A], {});
     expect(mocks.providers.saveProfile).toHaveBeenCalledWith(CLINIC_A, DENTIST_ID, expect.objectContaining({ serviceIds: [SERVICE_A] }), {});
   });
 
   it("refuses a service that is archived or not a treatment", async () => {
     mocks.catalog.findActiveByIds.mockResolvedValue([]);
-    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, serviceIds: [SERVICE_A] }, {} as never)).rejects.toMatchObject({
+    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, position: null, credentials: null, serviceIds: [SERVICE_A] }, {} as never)).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
     });
     mocks.catalog.findActiveByIds.mockResolvedValue([{ id: SERVICE_A, kind: "product" }]);
-    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, serviceIds: [SERVICE_A] }, {} as never)).rejects.toMatchObject({
+    await expect(setInvitedClinicalProfile(CLINIC_A, DENTIST_ID, { designation: null, primarySpecialty: null, position: null, credentials: null, serviceIds: [SERVICE_A] }, {} as never)).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
     });
     expect(mocks.providers.saveProfile).not.toHaveBeenCalled();

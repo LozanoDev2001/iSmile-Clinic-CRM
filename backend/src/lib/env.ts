@@ -38,6 +38,8 @@ const schema = z
     INFOBIP_API_KEY: z.string().optional(),
     INFOBIP_BASE_URL: z.string().optional(),
     INFOBIP_VIBER_SENDER: z.string().optional(),
+    // SMS through the same Infobip account; the approved sender ID (or number). Without it SMS is not sent.
+    INFOBIP_SMS_SENDER: z.string().optional(),
   })
   .superRefine((value, ctx) => {
     // Password reset and invitations depend on email in production. Checked

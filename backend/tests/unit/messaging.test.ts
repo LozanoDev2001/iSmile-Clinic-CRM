@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { addDays, clinicToday } from "@backend/config/clinic";
+import { addDays, clinicInstant, clinicToday } from "@backend/config/clinic";
 import { fillTemplate } from "@backend/features/messaging/messaging.templates";
 import { CLINIC_A, makeUser } from "../helpers/fixtures";
 
@@ -16,6 +16,12 @@ const mocks = vi.hoisted(() => ({
     sourceByName: vi.fn(),
     patientsBornIn: vi.fn(),
     greetingsSince: vi.fn(),
+    patientContact: vi.fn(),
+    patientsBornOn: vi.fn(),
+    clinics: vi.fn(),
+    claimedKeys: vi.fn(),
+    claimJob: vi.fn(),
+    finishJob: vi.fn(),
     contactAddress: vi.fn(),
     audienceCandidates: vi.fn(),
     createBroadcast: vi.fn(),
@@ -40,7 +46,7 @@ vi.mock("@backend/lib/logging/audit", async (importOriginal) => ({
 }));
 vi.mock("@backend/lib/prisma", () => ({ prisma: { $transaction: (fn: (tx: unknown) => unknown) => fn({}) } }));
 
-const { externalRefFor, markMessageSent, receiveMessage, reply, sendBroadcast, sendGreeting } = await import("@backend/features/messaging/messaging.service");
+const { externalRefFor, markMessageSent, receiveMessage, reply, runBirthdayGreetings, sendBroadcast, sendGreeting } = await import("@backend/features/messaging/messaging.service");
 
 const CONV_ID = "00000000-0000-4000-8000-d00000000001";
 const MSG_ID = "00000000-0000-4000-8000-d00000000002";
@@ -65,6 +71,8 @@ beforeEach(() => {
   mocks.messaging.greetingsSince.mockResolvedValue([]);
   mocks.messaging.contactAddress.mockResolvedValue({ id: "c1", phone: "+63 917 555 0301", email: null });
   mocks.messaging.createBroadcast.mockResolvedValue({ id: "b1" });
+  mocks.messaging.claimedKeys.mockResolvedValue(new Set());
+  mocks.messaging.claimJob.mockResolvedValue({ id: "job-1" });
 });
 
 describe("templates and addressing", () => {
@@ -127,27 +135,78 @@ describe("birthday greetings", () => {
   const celebrant = (patch: Record<string, unknown> = {}) => ({
     id: PATIENT_ID,
     patientNo: "P-0001",
-    dob: new Date(`2000-${addDays(clinicToday(), 2).slice(5)}T00:00:00Z`),
+    dob: new Date(`2000-${clinicToday().slice(5)}T00:00:00Z`),
     contact: { id: "c1", fullName: "Maria Lopez", preferredChannel: "viber", phone: "+63 917 555 0101", email: null },
     ...patch,
   });
 
-  it("sends the filled greeting on the patient's preferred app", async () => {
+  it("sends the filled greeting by Viber and claims that birthday", async () => {
     mocks.messaging.patientsBornIn.mockResolvedValue([celebrant()]);
+    mocks.messaging.patientContact.mockResolvedValue({ contact: celebrant().contact });
     await sendGreeting(frontDesk, PATIENT_ID);
     const [message] = mocks.messaging.addMessage.mock.calls[0];
     expect(message).toMatchObject({ kind: "birthday", direction: "out" });
     expect(message.body).toContain("Happy birthday, Maria!");
     expect(message.body).toContain("iSmile Dental Home");
+    expect(mocks.messaging.createConversation).toHaveBeenCalledWith(expect.objectContaining({ channel: "viber" }), expect.anything());
+    expect(mocks.messaging.claimJob).toHaveBeenCalledWith(PATIENT_ID, `birthday:${PATIENT_ID}:${clinicToday().slice(0, 4)}`);
+    expect(mocks.messaging.finishJob).toHaveBeenCalledWith("job-1", "done", expect.anything());
   });
 
-  it("greets each patient once a year, and needs a preferred app", async () => {
+  it("greets each patient once per birthday, and needs a mobile number", async () => {
     mocks.messaging.patientsBornIn.mockResolvedValue([celebrant()]);
     mocks.messaging.greetingsSince.mockResolvedValue([{ id: "m", sentAt: new Date(), deliveryStatus: "not_sent", conversation: { channel: "viber", contactId: "c1", contact: { fullName: "Maria Lopez" } } }]);
     await expect(sendGreeting(frontDesk, PATIENT_ID)).rejects.toMatchObject({ code: "CONFLICT" });
     mocks.messaging.greetingsSince.mockResolvedValue([]);
+    mocks.messaging.claimedKeys.mockResolvedValue(new Set([`birthday:${PATIENT_ID}:${clinicToday().slice(0, 4)}`]));
+    await expect(sendGreeting(frontDesk, PATIENT_ID)).rejects.toMatchObject({ code: "CONFLICT" });
+    mocks.messaging.claimedKeys.mockResolvedValue(new Set());
     mocks.messaging.patientsBornIn.mockResolvedValue([celebrant({ contact: { id: "c1", fullName: "Maria Lopez", preferredChannel: null, phone: null, email: null } })]);
     await expect(sendGreeting(frontDesk, PATIENT_ID)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("only sends on the patient's birthday", async () => {
+    mocks.messaging.patientsBornIn.mockResolvedValue([celebrant({ dob: new Date(`2000-${addDays(clinicToday(), 2).slice(5)}T00:00:00Z`) })]);
+    await expect(sendGreeting(frontDesk, PATIENT_ID)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(mocks.messaging.claimJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("automatic birthday greetings", () => {
+  const LEAP_EVE = "2027-02-28";
+  const at = (minutes: number) => clinicInstant(LEAP_EVE, minutes);
+  const patient = (preferredChannel: string | null, phone: string | null = "+63 917 555 0101") => ({ id: PATIENT_ID, contact: { id: "c1", fullName: "Maria Lopez", preferredChannel, phone } });
+
+  beforeEach(() => {
+    mocks.messaging.clinics.mockResolvedValue([{ id: CLINIC_A, settings: {} }]);
+    mocks.messaging.patientsBornOn.mockResolvedValue([patient("viber")]);
+  });
+
+  it("waits until 9:00 AM clinic time", async () => {
+    expect(await runBirthdayGreetings(at(9 * 60 - 1))).toBe(0);
+    expect(mocks.messaging.clinics).not.toHaveBeenCalled();
+  });
+
+  it("greets today's birthdays once, by Viber or else SMS, and 29 February birthdays on 28 February", async () => {
+    mocks.messaging.patientsBornOn.mockResolvedValue([patient("viber"), { ...patient(null), id: "p2" }, { ...patient("viber", null), id: "p3" }]);
+    expect(await runBirthdayGreetings(at(9 * 60))).toBe(2);
+    expect(mocks.messaging.patientsBornOn).toHaveBeenCalledWith(CLINIC_A, 2, 28, true);
+    expect(mocks.messaging.claimJob).toHaveBeenCalledWith(PATIENT_ID, `birthday:${PATIENT_ID}:2027`);
+    expect(mocks.messaging.createConversation.mock.calls.map(([c]) => c.channel)).toEqual(["viber", "sms"]);
+    expect(mocks.messaging.addMessage.mock.calls[0][0]).toMatchObject({ kind: "birthday", senderUserId: null });
+  });
+
+  it("skips patients already greeted for this birthday, and clinics that switched it off", async () => {
+    mocks.messaging.claimedKeys.mockResolvedValue(new Set([`birthday:${PATIENT_ID}:2027`]));
+    expect(await runBirthdayGreetings(at(10 * 60))).toBe(0);
+    mocks.messaging.claimedKeys.mockResolvedValue(new Set());
+    mocks.messaging.greetingsSince.mockResolvedValue([{ sentAt: clinicInstant("2027-02-25"), conversation: { contactId: "c1" } }]);
+    expect(await runBirthdayGreetings(at(10 * 60))).toBe(0);
+    mocks.messaging.clinics.mockResolvedValue([{ id: CLINIC_A, settings: { messaging: { birthdayAuto: false } } }]);
+    mocks.messaging.patientsBornOn.mockClear();
+    expect(await runBirthdayGreetings(at(10 * 60))).toBe(0);
+    expect(mocks.messaging.patientsBornOn).not.toHaveBeenCalled();
+    expect(mocks.messaging.claimJob).not.toHaveBeenCalled();
   });
 });
 

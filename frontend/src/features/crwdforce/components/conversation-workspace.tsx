@@ -90,11 +90,11 @@ function ActionButton({
     <>
       <span
         className={cn(
-          "fill-orange grid size-12 place-items-center rounded-full text-[#0E2A47]",
+          "fill-orange grid size-10 place-items-center rounded-full text-[#0E2A47]",
           !href && "opacity-40 shadow-none",
         )}
       >
-        <Icon className="size-[19px]" aria-hidden />
+        <Icon className="size-4" aria-hidden />
       </span>
       <span className="text-xs whitespace-nowrap">{label}</span>
     </>
@@ -138,22 +138,22 @@ function Header({ conversation: c, draft, canSend, userId }: WorkspaceProps) {
   return (
     <section
       aria-label={c.contact.name}
-      className="flex flex-wrap items-center gap-6 px-1.5 pt-1"
+      className="flex flex-wrap items-center gap-4 px-1.5"
     >
-      <span className="relative grid size-[112px] shrink-0 place-items-center rounded-full border-[5px] border-white bg-[#DCEAFB] text-[38px] font-light sm:size-32 sm:text-[42px]">
+      <span className="relative grid size-16 shrink-0 place-items-center rounded-full border-[3px] border-white bg-[#DCEAFB] text-[22px] font-light sm:size-[72px] sm:text-2xl">
         {initials(c.contact.name)}
         {recent ? (
           <span
             title="Messaged in the last hour"
-            className="absolute right-2 bottom-2 size-[18px] rounded-full border-[3px] border-white bg-[#2E9E63]"
+            className="absolute right-0.5 bottom-0.5 size-3.5 rounded-full border-2 border-white bg-[#2E9E63]"
           />
         ) : null}
       </span>
-      <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-3">
-        <h2 className="truncate text-[34px] leading-[1.05] font-light tracking-[-0.01em] sm:text-[42px]">
+      <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-1.5">
+        <h2 className="truncate text-2xl leading-tight font-light tracking-[-0.01em] sm:text-[28px]">
           {c.contact.name}
         </h2>
-        <dl className="grid gap-x-6 gap-y-1.5 text-sm text-[#46566B] sm:grid-cols-2">
+        <dl className="grid gap-x-6 gap-y-0.5 text-[13px] text-[#46566B] sm:grid-cols-2">
           <dt className="sr-only">Who</dt>
           <dd>{who}</dd>
           <dt className="sr-only">Mobile</dt>
@@ -168,11 +168,11 @@ function Header({ conversation: c, draft, canSend, userId }: WorkspaceProps) {
           <dd className="truncate">{c.contactEmail ?? "No email on file"}</dd>
         </dl>
       </div>
-      <div className="ml-auto flex flex-col items-end gap-2.5">
-        <span className="flex h-[52px] items-center gap-2.5 rounded-full bg-white pr-3.5 pl-1.5">
+      <div className="ml-auto flex flex-col items-end gap-2">
+        <span className="flex h-10 items-center gap-2 rounded-full bg-white pr-3 pl-1">
           <span
             className={cn(
-              "grid size-10 place-items-center rounded-full text-[17px] font-medium",
+              "grid size-8 place-items-center rounded-full text-sm font-medium",
               handler && c.assignee
                 ? "bg-[#DCEAFB] text-[#1D5296]"
                 : "fill-orange text-[#0E2A47]",
@@ -184,7 +184,7 @@ function Header({ conversation: c, draft, canSend, userId }: WorkspaceProps) {
             <span className="text-[11px] text-[#5E6B7E]">
               {handler?.label ?? "Handled by"}
             </span>
-            <span className="text-[15px] font-medium">
+            <span className="text-sm font-medium">
               {handler?.name ?? "No one yet"}
             </span>
           </span>
@@ -192,7 +192,7 @@ function Header({ conversation: c, draft, canSend, userId }: WorkspaceProps) {
         <span className="flex flex-wrap justify-end gap-1.5">
           <span
             className={cn(
-              "inline-flex h-[34px] items-center rounded-full px-[18px] text-sm",
+              "inline-flex h-9 items-center rounded-full px-3.5 text-[13px]",
               priority === "High"
                 ? "bg-[#F8C9C1] text-[#8A2414]"
                 : priority === "Mid"
@@ -203,7 +203,7 @@ function Header({ conversation: c, draft, canSend, userId }: WorkspaceProps) {
             {priority}
           </span>
           {draft ? (
-            <span className="inline-flex h-[34px] items-center rounded-full bg-[#FDE3BD] px-[18px] text-sm">
+            <span className="inline-flex h-9 items-center rounded-full bg-[#FDE3BD] px-3.5 text-[13px]">
               {INTENT_LABELS[draft.intent]}
             </span>
           ) : null}
@@ -219,10 +219,10 @@ function Header({ conversation: c, draft, canSend, userId }: WorkspaceProps) {
 function Tabs({ conversation: c, filter, tab }: WorkspaceProps) {
   const tabClass = (on: boolean) =>
     cn(
-      "inline-flex items-center rounded-t-[24px] px-6 text-[15px] whitespace-nowrap",
+      "inline-flex items-center rounded-t-[20px] px-5 text-sm whitespace-nowrap",
       on
-        ? "h-16 bg-[#F4F6F9] text-[#0E2A47]"
-        : "h-12 text-[#46566B] hover:text-[#0E2A47]",
+        ? "h-12 bg-[#F4F6F9] text-[#0E2A47]"
+        : "h-10 text-[#46566B] hover:text-[#0E2A47]",
     );
   return (
     <div className="flex flex-wrap items-end gap-x-5 gap-y-2.5 px-1.5">
@@ -360,25 +360,25 @@ function timelineOf(
 
 function Timeline({ entries }: { entries: TimelineEntry[] }) {
   return (
-    <ol aria-label="Timeline" className="flex flex-col gap-3.5">
+    <ol aria-label="Timeline" className="flex flex-col gap-2.5">
       {entries.map((e) => (
-        <li key={e.key} className="flex items-stretch gap-3.5">
-          <span className="flex w-[58px] shrink-0 flex-col items-center gap-1.5">
+        <li key={e.key} className="flex items-stretch gap-3">
+          <span className="flex w-12 shrink-0 flex-col items-center gap-1">
             <span
               className={cn(
-                "grid size-[46px] place-items-center rounded-full",
+                "grid size-9 place-items-center rounded-full",
                 e.dot,
               )}
             >
-              <e.icon className="size-[17px]" aria-hidden />
+              <e.icon className="size-4" aria-hidden />
             </span>
             <span className="text-center text-xs text-[#5E6B7E]">
               {dayMonth.format(e.at)}
             </span>
           </span>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] bg-white px-[18px] py-4">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 rounded-[18px] bg-white px-4 py-3">
             <span className="flex min-w-0 flex-[1_1_240px] flex-col gap-1">
-              <span className="text-base">{e.title}</span>
+              <span className="text-sm">{e.title}</span>
               {e.sub ? (
                 <span className="text-[13px] text-[#5E6B7E]">{e.sub}</span>
               ) : null}
@@ -745,10 +745,10 @@ function InterestCard({ conversation: c, draft }: WorkspaceProps) {
   return (
     <section
       aria-label="Interested in"
-      className="flex flex-col gap-3.5 rounded-[26px] bg-[#A9C8F0] p-[18px]"
+      className="flex flex-col gap-3 rounded-[22px] bg-[#A9C8F0] p-4"
     >
       <div className="flex items-start gap-2.5">
-        <h3 className="flex-1 text-[22px] leading-[1.2] font-normal">
+        <h3 className="flex-1 text-[17px] leading-snug font-normal">
           {interest
             ? `Interested in ${interest.name.toLowerCase()}`
             : draft
@@ -774,7 +774,7 @@ function InterestCard({ conversation: c, draft }: WorkspaceProps) {
             key={s}
             aria-current={i === stage ? "step" : undefined}
             className={cn(
-              "flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-sm",
+              "flex h-8 flex-1 items-center justify-center gap-1 rounded-full text-[13px]",
               i === stage && "bg-white",
             )}
           >
@@ -796,14 +796,14 @@ function InterestCard({ conversation: c, draft }: WorkspaceProps) {
       {interest && BILLING_ENABLED ? (
         <div className="flex flex-col gap-0.5">
           <span className="text-[13px] text-[#24466B]">Potential value</span>
-          <span className="text-[32px] font-light tabular-nums">
+          <span className="text-2xl font-light tabular-nums">
             {peso(interest.price)}
           </span>
         </div>
       ) : interest ? (
         <div className="flex flex-col gap-0.5">
           <span className="text-[13px] text-[#24466B]">Interested in</span>
-          <span className="text-[22px] font-light">{interest.name}</span>
+          <span className="text-lg font-light">{interest.name}</span>
         </div>
       ) : null}
       <ul className="flex flex-col gap-2">
@@ -811,7 +811,7 @@ function InterestCard({ conversation: c, draft }: WorkspaceProps) {
           <li key={k.text} className="flex items-center gap-2 text-[13px]">
             <span
               className={cn(
-                "grid size-[26px] shrink-0 place-items-center rounded-full border text-xs",
+                "grid size-[22px] shrink-0 place-items-center rounded-full border text-[11px]",
                 k.ok ? "border-white/70 bg-white/45" : "border-[#0E2A47]/40",
               )}
               aria-hidden
@@ -844,10 +844,10 @@ function NextStepCard({ conversation: c, draft, canSend }: WorkspaceProps) {
     <section
       id="next-step"
       aria-label="Next step"
-      className="flex flex-col gap-3 rounded-[26px] bg-[#F7B556] p-[18px]"
+      className="flex flex-col gap-2.5 rounded-[22px] bg-[#F7B556] p-4"
     >
       <div className="flex flex-col">
-        <h3 className="text-[22px] leading-tight font-normal">Next step</h3>
+        <h3 className="text-[17px] leading-tight font-normal">Next step</h3>
         <span className="text-[13px]">
           {draft
             ? NEXT_STEP_LABELS[draft.nextStep]
@@ -859,7 +859,7 @@ function NextStepCard({ conversation: c, draft, canSend }: WorkspaceProps) {
       {draft ? (
         <Link
           href="#mia-draft"
-          className="flex h-12 items-center gap-2.5 rounded-full bg-white pr-3 pl-4 text-sm"
+          className="flex h-10 items-center gap-2 rounded-full bg-white pr-3 pl-3.5 text-[13px]"
         >
           <File className="size-4" aria-hidden />
           <span className="flex-1 truncate">Mia&apos;s draft reply</span>
@@ -869,10 +869,10 @@ function NextStepCard({ conversation: c, draft, canSend }: WorkspaceProps) {
       <p className="text-[13px] leading-normal">{nextText}</p>
       <span className="text-[13px]">Reach them on</span>
       <div className="grid grid-cols-2 gap-1.5">
-        <span className="inline-flex h-9 items-center justify-center rounded-full bg-[#FBD49B] px-2 text-center text-[13px]">
+        <span className="inline-flex h-8 items-center justify-center rounded-full bg-[#FBD49B] px-2 text-center text-xs">
           {channelOf(c)}
         </span>
-        <span className="inline-flex h-9 items-center justify-center rounded-full bg-[#FBD49B] px-2 text-center text-[13px]">
+        <span className="inline-flex h-8 items-center justify-center rounded-full bg-[#FBD49B] px-2 text-center text-xs">
           {c.contactPhone ? "Mobile" : c.contactEmail ? "Email" : "Chat only"}
         </span>
       </div>
@@ -884,23 +884,23 @@ function NextStepCard({ conversation: c, draft, canSend }: WorkspaceProps) {
               : "#reply-body"
           }
           aria-label={booking ? "Book in the Calendar" : "Write the reply"}
-          className="grid h-[52px] place-items-center rounded-full bg-[#0E2A47] text-white"
+          className="grid h-10 place-items-center rounded-full bg-[#0E2A47] text-white"
         >
           {booking ? (
-            <CalendarPlus className="size-5" aria-hidden />
+            <CalendarPlus className="size-4" aria-hidden />
           ) : (
-            <Send className="size-5" aria-hidden />
+            <Send className="size-4" aria-hidden />
           )}
         </Link>
         {canSend && c.status === "open" ? (
           <MarkDoneButton conversationId={c.id} />
         ) : (
           <span
-            className="grid h-[52px] place-items-center rounded-full bg-white/50 opacity-60"
+            className="grid h-10 place-items-center rounded-full bg-white/50 opacity-60"
             aria-label={c.status === "open" ? "Mark as done" : "Already done"}
             aria-disabled="true"
           >
-            <CircleCheck className="size-5" aria-hidden />
+            <CircleCheck className="size-4" aria-hidden />
           </span>
         )}
       </div>
@@ -919,7 +919,7 @@ export function ConversationWorkspace(props: WorkspaceProps) {
         <Header {...props} />
         <Tabs {...props} />
       </div>
-      <div className="-mt-4 flex flex-wrap items-start gap-4 rounded-[30px] bg-[#F4F6F9] p-[18px] inbox:min-h-0 inbox:flex-1 inbox:flex-nowrap inbox:items-stretch">
+      <div className="-mt-4 flex flex-wrap items-start gap-3 rounded-[24px] bg-[#F4F6F9] p-3.5 inbox:min-h-0 inbox:flex-1 inbox:flex-nowrap inbox:items-stretch">
         <div
           className={cn(
             "flex min-w-0 flex-[999_1_420px] flex-col gap-3.5 inbox:min-h-0",

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@backend/lib/api/response";
 import { requireAuth } from "@backend/lib/authorization";
-import { listAssignableServices, previewClinicalProfileImpact, saveClinicalProfile, updateSpecialties } from "./providers.service";
+import { listAssignableServices, previewClinicalProfileImpact, saveClinicalProfile, updatePositions, updateSpecialties } from "./providers.service";
 import type { AffectedAppointment, AssignableService, ClinicalProfileInput, Specialty } from "./providers.types";
 import { removeScheduleOverride, saveScheduleOverride, saveWeeklyHours, type RemoveOverrideInput, type ScheduleOverrideInput, type WeeklyHoursInput } from "./schedule.service";
 
@@ -33,6 +33,15 @@ export async function updateSpecialtiesAction(input: { key?: string; label: stri
     revalidatePath(TEAM_PATH);
     return list;
   }, "Specialties saved.");
+}
+
+export async function updatePositionsAction(input: { key?: string; label: string; active: boolean }[]): Promise<ActionResult<Specialty[]>> {
+  return runAction(async () => {
+    const list = await updatePositions(await requireAuth(), input);
+    // Positions order and label the public dentist pages too.
+    revalidatePath("/", "layout");
+    return list;
+  }, "Positions saved.");
 }
 
 export async function saveWeeklyHoursAction(input: WeeklyHoursInput): Promise<ActionResult> {

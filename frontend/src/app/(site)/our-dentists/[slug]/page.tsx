@@ -6,7 +6,6 @@ import { ServiceRow } from "@/features/site/components/sections/service-row";
 import { Breadcrumbs } from "@/features/site/components/ui/breadcrumbs";
 import { ButtonLink } from "@/features/site/components/ui/button-link";
 import { JsonLd } from "@/features/site/components/ui/json-ld";
-import { Placeholder } from "@/features/site/components/ui/placeholder";
 import { CONTAINER } from "@/features/site/components/ui/section";
 import { getDentistOr404 } from "@/features/site/lib/clinic";
 import { breadcrumbJsonLd, pageMetadata } from "@/features/site/lib/seo";
@@ -21,6 +20,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: `${dentist.name} is a ${dentistRole(dentist).toLowerCase()} at ${site.clinic.name}.${areas}`,
     path: `/our-dentists/${dentist.slug}`,
   });
+}
+
+function DetailList({ term, items }: { term: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <Detail term={term}>
+      <ul className="flex flex-col gap-2">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+    </Detail>
+  );
 }
 
 function Detail({ term, children }: { term: string; children: ReactNode }) {
@@ -54,20 +66,12 @@ export default async function DentistPage({ params }: Props) {
             <div className="lg:col-span-6 lg:col-start-7">
               <p className="site-label text-clay-ink">{dentistRole(dentist)}</p>
               <h1 className="mt-5 text-[2.4rem] leading-[1.05] sm:text-5xl lg:text-6xl">{dentist.name}</h1>
-              {dentist.specialty && dentist.designation && <p className="mt-4 text-lg text-subtle">{dentist.designation}</p>}
+              {dentist.credentials && <p className="mt-4 text-lg text-subtle">{dentist.credentials}</p>}
 
               <dl className="mt-12 border-b border-line">
-                <Detail term="Biography">
-                  <Placeholder>Short biography: background, approach to care and interests</Placeholder>
-                </Detail>
-                <Detail term="Qualifications">{dentist.qualifications ?? <Placeholder>Degrees, licences and further training</Placeholder>}</Detail>
+                <DetailList term="Education & training" items={dentist.education} />
+                <DetailList term="Memberships & awards" items={dentist.affiliations} />
                 {dentist.treatmentAreas.length > 0 && <Detail term="Practice areas">{dentist.treatmentAreas.join(", ")}</Detail>}
-                <Detail term="Experience">
-                  <Placeholder>Years in practice and previous roles</Placeholder>
-                </Detail>
-                <Detail term="Languages">
-                  <Placeholder>Languages spoken, e.g. English, Filipino</Placeholder>
-                </Detail>
               </dl>
 
               <ButtonLink href={`/book?dentist=${encodeURIComponent(dentist.slug)}`} size="lg" className="mt-10">

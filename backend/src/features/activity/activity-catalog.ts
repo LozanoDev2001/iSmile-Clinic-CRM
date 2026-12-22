@@ -50,6 +50,7 @@ const CURRENT: Record<AuditAction, ActionInfo> = {
   "clinic.sign_in_rules.updated": { module: "settings", label: "Updated the sign-in rules" },
   "clinic.profile.updated": { module: "settings", label: "Updated the clinic profile" },
   "clinic.specialties.updated": { module: "settings", label: "Updated the clinical specialties" },
+  "clinic.positions.updated": { module: "settings", label: "Updated the clinical positions" },
   "clinic.treatment_categories.updated": { module: "settings", label: "Updated the treatment categories" },
   "provider.profile.updated": { module: "users", label: "Updated a clinical profile" },
   "provider.schedule.updated": { module: "users", label: "Updated working hours" },

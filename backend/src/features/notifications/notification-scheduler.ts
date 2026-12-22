@@ -3,6 +3,7 @@ import { addDays, clinicToday } from "@backend/config/clinic";
 import { env } from "@backend/lib/env";
 import { logger } from "@backend/lib/logging/logger";
 import { prisma } from "@backend/lib/prisma";
+import { runBirthdayGreetings } from "@backend/features/messaging/messaging.service";
 import { processEmailOutbox } from "./notification-email";
 import { notificationsRepository } from "./notifications.repository";
 import { NotificationOutbox } from "./notifications.service";
@@ -88,6 +89,7 @@ export function startNotificationScheduler() {
     await safely("lead_reminders", () => runLeadReminders());
     await safely("instalment_reminders", () => runInstalmentReminders());
     await safely("email_outbox", () => processEmailOutbox());
+    await safely("birthday_greetings", () => runBirthdayGreetings());
     if (Date.now() - lastPurge >= PURGE_EVERY_MS) {
       lastPurge = Date.now();
       await safely("retention", () => purgeNotifications());

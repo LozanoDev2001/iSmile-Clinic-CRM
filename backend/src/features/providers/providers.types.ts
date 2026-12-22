@@ -9,6 +9,8 @@ export interface Specialty {
 
 export const MAX_PROVIDER_SERVICES = 300;
 export const MAX_QUALIFICATIONS = 2000;
+export const MAX_AFFILIATIONS = 2000;
+export const MAX_CREDENTIALS = 120;
 
 /** A dentist's professional classification; set by an administrator, never derived from services or treatment areas. */
 export const DESIGNATIONS = ["general", "specialist"] as const;
@@ -29,12 +31,25 @@ export const DEFAULT_SPECIALTIES: Specialty[] = [
   { key: "other_specialty", label: "Other recognised specialty", active: true },
 ];
 
+/** Starting list of clinic positions until the clinic saves its own; entries can be renamed or switched off, never removed. */
+export const DEFAULT_POSITIONS: Specialty[] = [
+  { key: "head_dentist", label: "Head Dentist", active: true },
+  { key: "consultant", label: "Consultant", active: true },
+  { key: "associate_dentist", label: "Associate Dentist", active: true },
+];
+
 export interface ClinicalProfile {
   bookable: boolean;
   /** Null until an administrator chooses; never derived from the services they perform. */
   designation: Designation | null;
-  /** Further qualifications and training, free text. */
+  /** Education and training, one entry per line. */
   qualifications: string | null;
+  /** Key from the clinic position list. */
+  position: string | null;
+  /** Post-nominal letters, e.g. "DMD, FPPDSI". */
+  credentials: string | null;
+  /** Memberships and awards, one entry per line. */
+  affiliations: string | null;
   /** Recognised specialty key; only for specialist dentists. */
   primarySpecialty: string | null;
   /** Legacy hand-picked practice areas, kept for review only; treatment areas now come from assigned services. */
@@ -42,9 +57,12 @@ export interface ClinicalProfile {
   serviceIds: string[];
 }
 
-export interface ClinicalProfileInput extends Omit<ClinicalProfile, "designation" | "qualifications" | "practiceAreas"> {
+export interface ClinicalProfileInput extends Omit<ClinicalProfile, "designation" | "qualifications" | "position" | "credentials" | "affiliations" | "practiceAreas"> {
   designation?: Designation | null;
   qualifications?: string | null;
+  position?: string | null;
+  credentials?: string | null;
+  affiliations?: string | null;
   /** The administrator reviewed the legacy practice areas and clears them. */
   clearLegacyAreas?: boolean;
   userId: string;
@@ -60,6 +78,7 @@ export interface ClinicalProfileView {
   editable: boolean;
   profile: ClinicalProfile | null;
   specialties: Specialty[];
+  positions: Specialty[];
   /** The clinic's service categories, in their order, for naming treatment areas. */
   categories: Specialty[];
   /** The services on the profile; inactive ones were taken off the price list since. */

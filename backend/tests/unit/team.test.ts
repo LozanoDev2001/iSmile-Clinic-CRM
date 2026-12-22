@@ -15,12 +15,16 @@ const mocks = vi.hoisted(() => ({
     statusCounts: vi.fn(),
     auditPage: vi.fn(),
     names: vi.fn(),
+    photoVersions: vi.fn(),
+    findPhoto: vi.fn(),
   },
+  findClinicSettings: vi.fn(),
   revokeUserSessions: vi.fn(),
   audit: vi.fn(),
 }));
 
 vi.mock("@backend/features/users/users.repository", () => ({ usersRepository: mocks.repo }));
+vi.mock("@backend/features/settings/settings.repository", () => ({ settingsRepository: { findClinicSettings: mocks.findClinicSettings } }));
 vi.mock("@backend/features/auth/auth.repository", () => ({ authRepository: { revokeUserSessions: mocks.revokeUserSessions } }));
 vi.mock("@backend/lib/logging/audit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@backend/lib/logging/audit")>()),
@@ -30,7 +34,7 @@ vi.mock("@backend/lib/prisma", () => ({ prisma: { $transaction: (fn: (tx: unknow
 vi.mock("@backend/features/auth/auth.service", () => ({ revokeAllSessionsFor: vi.fn() }));
 vi.mock("@backend/features/auth/password-reset.service", () => ({ sendPasswordResetEmail: vi.fn() }));
 
-const { getAccessLogPage, getTeamSummary, searchTeam, updateMember, unlockMember } = await import("@backend/features/users/team.service");
+const { getAccessLogPage, getMemberPhoto, getTeamSummary, searchTeam, updateMember, unlockMember } = await import("@backend/features/users/team.service");
 
 const MEMBER_ID = "00000000-0000-4000-8000-600000000001";
 
@@ -56,6 +60,8 @@ const accessInput = (role: Role) =>
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.repo.findMember.mockResolvedValue(member());
+  mocks.repo.photoVersions.mockResolvedValue([]);
+  mocks.findClinicSettings.mockResolvedValue({ name: "iSmile", settings: {} });
   mocks.repo.findSystemRole.mockImplementation(async (code: Role) => ({ id: `role-${code}`, grants: grantsFromAccess(roleTemplate(code)) }));
 });
 
@@ -161,8 +167,26 @@ describe("searchTeam", () => {
     expect(mocks.repo.searchTeam).toHaveBeenCalledWith(CLINIC_A, expect.objectContaining({ q: "desk", statuses: ["active", "suspended"], roles: ["FRONT_DESK"] }));
   });
 
+  it("labels a dentist's position and links photos instead of inlining them", async () => {
+    const dentist = member("DENTIST", { dentistProfile: { bookable: true, position: "head_dentist", _count: { services: 2 } } });
+    mocks.repo.searchTeam.mockResolvedValue([dentist, member("ACCOUNTS", { id: "00000000-0000-4000-8000-700000000099" })]);
+    mocks.repo.photoVersions.mockResolvedValue([{ id: MEMBER_ID, updatedAt: new Date(1000) }]);
+    const { members } = await searchTeam(makeUser("OWNER"), {});
+    expect(members[0]).toMatchObject({ position: "Head Dentist", photoUrl: `/api/team/${MEMBER_ID}/photo?v=1000` });
+    expect(members[1]).toMatchObject({ position: null, photoUrl: null });
+  });
+
   it("requires users.read", async () => {
     await expect(searchTeam(makeUser("FRONT_DESK"), {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("getMemberPhoto", () => {
+  it("reads only within the viewer's clinic, and needs users.read for someone else", async () => {
+    mocks.repo.findPhoto.mockResolvedValue({ photo: "data:image/jpeg;base64,AA==" });
+    await expect(getMemberPhoto(makeUser("OWNER"), MEMBER_ID)).resolves.toBe("data:image/jpeg;base64,AA==");
+    expect(mocks.repo.findPhoto).toHaveBeenCalledWith(CLINIC_A, MEMBER_ID);
+    await expect(getMemberPhoto(makeUser("FRONT_DESK"), MEMBER_ID)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
 

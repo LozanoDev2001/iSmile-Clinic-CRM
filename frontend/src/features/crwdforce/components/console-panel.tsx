@@ -35,12 +35,12 @@ function Tile({
   value: number;
 }) {
   return (
-    <div className="flex flex-col gap-3 rounded-[20px] border border-white/15 bg-white/8 p-3.5">
+    <div className="flex flex-col gap-1 rounded-[18px] border border-white/15 bg-white/8 px-3 py-2.5">
       <span className="flex items-center gap-1.5 text-[13px] text-white/85">
         <Icon className="size-4 text-[#F9BC5E]" aria-hidden />
         {label}
       </span>
-      <span className="self-end text-[32px] leading-none font-light">
+      <span className="self-end text-2xl leading-none font-light">
         {value}
       </span>
     </div>
@@ -65,7 +65,7 @@ function ConversationCard({
         href={consoleHref(filter, c.conversationId)}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          "flex flex-col gap-3 rounded-[22px] p-3.5",
+          "flex flex-col gap-2 rounded-[18px] p-3",
           selected
             ? "fill-orange text-[#0E2A47]"
             : "border border-white/15 bg-white/8 text-white hover:bg-white/14",
@@ -74,7 +74,7 @@ function ConversationCard({
         <span className="flex items-center gap-3">
           <span
             className={cn(
-              "grid size-11 shrink-0 place-items-center rounded-full text-sm font-medium",
+              "grid size-9 shrink-0 place-items-center rounded-full text-xs font-medium",
               selected
                 ? "bg-white text-[#0E2A47]"
                 : "bg-white/90 text-[#0E2A47]",
@@ -83,7 +83,7 @@ function ConversationCard({
             {initials(c.name)}
           </span>
           <span className="flex min-w-0 flex-col">
-            <span className="truncate text-[15px]">{c.name}</span>
+            <span className="truncate text-sm">{c.name}</span>
             <span
               className={cn(
                 "truncate text-xs",
@@ -97,7 +97,7 @@ function ConversationCard({
         </span>
         <span
           className={cn(
-            "flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px]",
+            "flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs",
             selected ? "border-[#0E2A47]/25" : "border-white/20",
           )}
         >

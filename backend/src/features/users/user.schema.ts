@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ACCESS_LEVELS, MODULE_KEYS } from "@backend/config/access";
 import { ROLES } from "@backend/config/permissions";
 import { emailSchema } from "@backend/features/auth/login.schema";
-import { DESIGNATIONS, MAX_PROVIDER_SERVICES } from "@backend/features/providers/providers.types";
+import { DESIGNATIONS, MAX_CREDENTIALS, MAX_PROVIDER_SERVICES } from "@backend/features/providers/providers.types";
 import { entryKeySchema } from "@backend/lib/keyed-list";
 
 export const idSchema = z.uuid("Invalid identifier");
@@ -23,6 +23,8 @@ export const inviteUserSchema = z
     /** Clinical setup for a new dentist; ignored for other roles. */
     designation: z.enum(DESIGNATIONS).nullish().transform((v) => v ?? null),
     primarySpecialty: entryKeySchema.nullish().transform((v) => v ?? null),
+    position: entryKeySchema.nullish().transform((v) => v ?? null),
+    credentials: z.string().trim().max(MAX_CREDENTIALS, "Keep credentials under 120 characters").nullish().transform((v) => v || null),
     serviceIds: z.array(idSchema).max(MAX_PROVIDER_SERVICES, `Choose at most ${MAX_PROVIDER_SERVICES} services`).default([]),
   })
   .refine((v) => v.role !== "DENTIST" || v.designation !== "specialist" || !!v.primarySpecialty, { message: "Choose the recognised specialty.", path: ["primarySpecialty"] })

@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { Avatar } from "@/components/shared/avatar";
 import { Pill } from "@/components/shared/pill";
 import { cn } from "@/lib/utils";
 import { searchTeamAction } from "@backend/features/users/users.controller";
 import type { MEMBER_FILTERS } from "@backend/features/users/user.schema";
 import type { TeamPage } from "@backend/features/users/users.types";
+import { MemberAvatar } from "./member-avatar";
 import { GuardedLink, useTeamWorkspace } from "./team-workspace";
 import { STATUS_PILL, memberHref, memberSubtitle, providerWarning, type MemberTab } from "./team-routes";
 import { callAction } from "@/lib/call-action";
@@ -86,8 +86,8 @@ export function EmployeeDirectory({ initial, selectedId, tab, className }: Emplo
 
   return (
     <section aria-label="Employees" className={cn("glass-card min-w-0 flex-col gap-3 rounded-[24px] p-4", className)}>
-      <h2 className="px-1 text-lg font-medium">Employees</h2>
-      <label className="relative flex items-center">
+      <h2 className="shrink-0 px-1 text-lg font-medium">Employees</h2>
+      <label className="relative flex shrink-0 items-center">
         <Search className="pointer-events-none absolute left-3 size-4 text-[#5E6B7E]" aria-hidden />
         <input
           type="search"
@@ -104,7 +104,7 @@ export function EmployeeDirectory({ initial, selectedId, tab, className }: Emplo
           </button>
         ) : null}
       </label>
-      <div role="radiogroup" aria-label="Filter by account status" className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+      <div role="radiogroup" aria-label="Filter by account status" className="flex shrink-0 gap-1 overflow-x-auto py-0.5 [scrollbar-width:none]">
         {FILTERS.map((f) => (
           <button
             key={f.key}
@@ -154,9 +154,9 @@ export function EmployeeDirectory({ initial, selectedId, tab, className }: Emplo
                       member.status === "DEACTIVATED" && "opacity-70",
                     )}
                   >
-                    <Avatar name={member.name} letters={2} className="size-9 text-[13px]" />
+                    <MemberAvatar member={member} className="size-10 text-[13px]" />
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm">{member.name}</span>
+                      <span className="line-clamp-2 text-sm leading-snug" title={member.name}>{member.name}</span>
                       <span className="truncate text-xs text-[#5E6B7E]">{memberSubtitle(member)}</span>
                       {warning || member.locked ? (
                         <span className="mt-0.5 flex flex-wrap gap-1">

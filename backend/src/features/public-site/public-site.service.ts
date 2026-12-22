@@ -1,7 +1,7 @@
 import "server-only";
 import { offeredFrom, treatmentCategoriesFrom } from "@backend/features/catalog/offered-services";
 import { DESIGNATION_LABELS, toDesignation } from "@backend/features/providers/providers.types";
-import { specialtiesFrom } from "@backend/features/providers/specialties";
+import { positionsFrom, specialtiesFrom } from "@backend/features/providers/specialties";
 import { settingsRepository } from "@backend/features/settings/settings.repository";
 import { clinicProfileFrom } from "@backend/features/settings/settings.types";
 import { Errors } from "@backend/lib/errors/app-error";
@@ -10,6 +10,8 @@ import type { PublicCategory, PublicDentist, PublicService, PublicSiteData } fro
 
 // Services not filed under a switched-on category are grouped here.
 const OTHER_CATEGORY: PublicCategory = { key: "", slug: "other-services", label: "Other Services" };
+
+const lines = (text: string | null | undefined) => (text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
 
 const slugify = (text: string) =>
   text
@@ -47,6 +49,13 @@ export async function getPublicSiteData(clinicId: string): Promise<PublicSiteDat
   const slugByServiceId = new Map(offered.map((s, i) => [s.id, serviceSlugs[i]]));
 
   const specialtyLabel = new Map(specialtiesFrom(clinicRow.settings).map((s) => [s.key, s.label]));
+  // Dentists follow the clinic position list order (Head Dentist first); those without a position come last.
+  const positions = positionsFrom(clinicRow.settings);
+  const rank = (key: string | null | undefined) => {
+    const index = positions.findIndex((p) => p.key === key);
+    return index < 0 ? positions.length : index;
+  };
+  dentistRows.sort((a, b) => rank(a.dentistProfile?.position) - rank(b.dentistProfile?.position));
   const dentistSlugs = uniqueSlugs(dentistRows, (d) => d.fullName, (d) => d.id.slice(0, 8));
   const dentists: PublicDentist[] = dentistRows.map((row, i) => {
     const profile = row.dentistProfile;
@@ -60,9 +69,12 @@ export async function getPublicSiteData(clinicId: string): Promise<PublicSiteDat
       id: row.id,
       slug: dentistSlugs[i],
       name: row.fullName,
+      credentials: profile?.credentials?.trim() || null,
+      position: positions.find((p) => p.key === profile?.position)?.label ?? null,
       designation: designation ? DESIGNATION_LABELS[designation] : null,
       specialty: designation === "specialist" && profile?.primarySpecialty ? (specialtyLabel.get(profile.primarySpecialty) ?? null) : null,
-      qualifications: profile?.qualifications?.trim() || null,
+      education: lines(profile?.qualifications),
+      affiliations: lines(profile?.affiliations),
       photo: row.photo,
       treatmentAreas: [...activeCategories.filter((c) => areaKeys.has(c.key)).map((c) => c.label), ...(areaKeys.has("") ? [OTHER_CATEGORY.label] : [])],
       serviceSlugs: performed.map((s) => s.slug),

@@ -18,7 +18,7 @@ export const teamMemberSelect = {
   clinicId: true,
   userRoles: { select: { role: { select: { code: true } } }, take: 1 },
   securitySessions: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
-  dentistProfile: { select: { bookable: true, _count: { select: { services: true } } } },
+  dentistProfile: { select: { bookable: true, position: true, _count: { select: { services: true } } } },
 } as const satisfies Prisma.UserSelect;
 
 export type TeamMemberRow = Prisma.UserGetPayload<{ select: typeof teamMemberSelect }>;
@@ -27,6 +27,15 @@ const toGrants = (rows: { permission: { resource: string; action: string } }[]):
   rows.map((r) => grantKey(r.permission.resource, r.permission.action));
 
 export const usersRepository = {
+  /** Which of these members have a photo, with when their row last changed; the photo itself is not read. */
+  photoVersions(clinicId: string, ids: string[]) {
+    return prisma.user.findMany({ where: { clinicId, id: { in: ids }, photo: { not: null } }, select: { id: true, updatedAt: true } });
+  },
+
+  findPhoto(clinicId: string, id: string) {
+    return prisma.user.findFirst({ where: { id, clinicId }, select: { photo: true } });
+  },
+
   listTeam(clinicId: string) {
     return prisma.user.findMany({ where: { clinicId }, select: teamMemberSelect, orderBy: { fullName: "asc" } });
   },

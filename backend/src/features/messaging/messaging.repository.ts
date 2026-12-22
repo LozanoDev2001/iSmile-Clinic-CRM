@@ -197,7 +197,7 @@ export const messagingRepository = {
 
   /** The patient's contact, when the user may see the patient. */
   patientContact(scope: RecordScope, patientId: string) {
-    return prisma.patient.findFirst({ where: { AND: [patientScope(scope), { id: patientId }] }, select: { contact: { select: { id: true, phone: true } } } });
+    return prisma.patient.findFirst({ where: { AND: [patientScope(scope), { id: patientId }] }, select: { contact: { select: { id: true, fullName: true, phone: true, preferredChannel: true } } } });
   },
 
   createConversation(
@@ -282,6 +282,40 @@ export const messagingRepository = {
         },
       },
     });
+  },
+
+  /** Active patients whose birthday is this month and day; leap-day birthdays also match 28 Feb in other years. */
+  async patientsBornOn(clinicId: string, month: number, day: number, withLeapDay: boolean) {
+    const days = withLeapDay ? [day, 29] : [day];
+    const rows = await prisma.$queryRaw<{ id: string }[]>(
+      Prisma.sql`SELECT id FROM patients WHERE clinic_id = ${clinicId} AND status = 'active' AND MONTH(dob) = ${month} AND DAY(dob) IN (${Prisma.join(days)})`,
+    );
+    if (!rows.length) return [];
+    return prisma.patient.findMany({
+      where: { id: { in: rows.map((r) => r.id) } },
+      select: { id: true, contact: { select: { id: true, fullName: true, preferredChannel: true, phone: true } } },
+    });
+  },
+
+  /** Clinics and their settings, for jobs that run for every clinic. */
+  clinics() {
+    return prisma.clinic.findMany({ select: { id: true, settings: true } });
+  },
+
+  /** Which of these once-only keys were already claimed. */
+  async claimedKeys(keys: string[]) {
+    if (!keys.length) return new Set<string>();
+    const rows = await prisma.automationJob.findMany({ where: { dedupeKey: { in: keys } }, select: { dedupeKey: true } });
+    return new Set(rows.map((r) => r.dedupeKey));
+  },
+
+  /** Claims a once-only job; throws a unique violation when someone already has. */
+  claimJob(patientId: string, dedupeKey: string) {
+    return prisma.automationJob.create({ data: { patientId, dedupeKey, scheduledFor: new Date(), status: "pending", attempts: 1 }, select: { id: true } });
+  },
+
+  finishJob(id: string, status: "done" | "failed", tx: TransactionClient) {
+    return tx.automationJob.update({ where: { id }, data: { status }, select: { id: true } });
   },
 
   /** Birthday greetings sent since `since`, newest first. */

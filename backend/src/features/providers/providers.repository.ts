@@ -66,13 +66,16 @@ export const providersRepository = {
   async findProfile(userId: string, tx: TransactionClient = prisma): Promise<ClinicalProfile | null> {
     const row = await tx.dentistProfile.findUnique({
       where: { userId },
-      select: { bookable: true, designation: true, qualifications: true, primarySpecialty: true, practiceAreas: true, services: { select: { serviceId: true } } },
+      select: { bookable: true, designation: true, qualifications: true, position: true, credentials: true, affiliations: true, primarySpecialty: true, practiceAreas: true, services: { select: { serviceId: true } } },
     });
     if (!row) return null;
     return {
       bookable: row.bookable,
       designation: toDesignation(row.designation),
       qualifications: row.qualifications,
+      position: row.position,
+      credentials: row.credentials,
+      affiliations: row.affiliations,
       primarySpecialty: row.primarySpecialty,
       practiceAreas: parseAreas(row.practiceAreas),
       serviceIds: row.services.map((s) => s.serviceId),
@@ -80,7 +83,16 @@ export const providersRepository = {
   },
 
   async saveProfile(clinicId: string, userId: string, profile: ClinicalProfile, tx: TransactionClient) {
-    const data = { bookable: profile.bookable, designation: profile.designation, qualifications: profile.qualifications, primarySpecialty: profile.primarySpecialty, practiceAreas: profile.practiceAreas };
+    const data = {
+      bookable: profile.bookable,
+      designation: profile.designation,
+      qualifications: profile.qualifications,
+      position: profile.position,
+      credentials: profile.credentials,
+      affiliations: profile.affiliations,
+      primarySpecialty: profile.primarySpecialty,
+      practiceAreas: profile.practiceAreas,
+    };
     await tx.dentistProfile.upsert({ where: { userId }, create: { userId, clinicId, ...data }, update: data });
     // Only removed services go and only new ones are added, so dentist-specific prices and durations survive a save.
     await tx.dentistService.deleteMany({ where: { userId, serviceId: { notIn: profile.serviceIds } } });

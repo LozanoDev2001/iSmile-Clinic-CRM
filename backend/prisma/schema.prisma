@@ -1176,10 +1176,16 @@ model DentistProfile {
   practiceAreas     Json                      @map("practice_areas")
   /// Seven lists (Mon..Sun) of {start,end} minutes; NULL = no own schedule (clinic hours apply), [] on a day = not working.
   weeklyHours       Json?                     @map("weekly_hours")
-  /// Professional title as the dentist uses it, e.g. "General dentist, DMD"; not a specialty.
+  /// "general" or "specialist"; not a specialty.
   designation       String?                   @db.VarChar(80)
-  /// Further qualifications and training, free text.
+  /// Education and training, free text with one entry per line.
   qualifications    String?                   @db.Text
+  /// Key from the clinic's position list (clinics.settings.clinical.positions), e.g. Head Dentist or Consultant.
+  position          String?                   @db.VarChar(40)
+  /// Post-nominal letters as the dentist writes them, e.g. "DMD, FPPDSI, DPBPD".
+  credentials       String?                   @db.VarChar(120)
+  /// Professional memberships and awards, free text with one entry per line.
+  affiliations      String?                   @db.Text
   createdAt         DateTime                  @default(now()) @map("created_at")
   updatedAt         DateTime                  @default(now()) @updatedAt @map("updated_at")
   user              User                      @relation(fields: [userId], references: [id], onUpdate: Restrict, map: "dentist_profiles_user_fkey")

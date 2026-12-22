@@ -29,6 +29,7 @@ import {
   getConversation,
   getGreeting,
   getGreetingsSent,
+  isBirthdayAutoOn,
   getMessagingStaff,
   getSavedReplies,
   listBroadcasts,
@@ -103,16 +104,18 @@ export default async function MessagingPage({
       />
     );
   } else if (state.section === "birthdays") {
-    const [celebrants, sent, greeting] = await Promise.all([
+    const [celebrants, sent, greeting, autoSend] = await Promise.all([
       getCelebrants(user),
       getGreetingsSent(user),
       getGreeting(user),
+      isBirthdayAutoOn(user),
     ]);
     body = (
       <BirthdaysView
         celebrants={celebrants}
         sent={sent}
         greeting={greeting}
+        autoSend={autoSend}
         canSend={canSend}
       />
     );

@@ -2,7 +2,7 @@ import "server-only";
 import { pickableRoles } from "@backend/config/permissions";
 import { authRepository } from "@backend/features/auth/auth.repository";
 import { loadTreatmentCategories } from "@backend/features/catalog/catalog.service";
-import { activeSpecialties, assertProviderExitConfirmed, ensureDentistProfile, setInvitedClinicalProfile } from "@backend/features/providers/providers.service";
+import { activePositions, activeSpecialties, assertProviderExitConfirmed, ensureDentistProfile, setInvitedClinicalProfile } from "@backend/features/providers/providers.service";
 import { createInviteToken, sendInviteEmail } from "@backend/features/auth/password-reset.service";
 import { assertPermission, type AuthUser } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
@@ -14,11 +14,11 @@ import { inviteUserSchema, setUserActiveSchema } from "./user.schema";
 import { usersRepository } from "./users.repository";
 import type { InviteOptions, InviteUserInput, InviteUserResult, SetUserActiveInput } from "./users.types";
 
-/** Roles the actor may choose from when inviting, the recognised specialties and the service categories for a new dentist. */
+/** Roles the actor may choose from when inviting, and the specialties, positions and service categories for a new dentist. */
 export async function getInviteOptions(actor: AuthUser): Promise<InviteOptions> {
   assertPermission(actor, "users.create");
-  const [specialties, categories] = await Promise.all([activeSpecialties(actor.clinicId), loadTreatmentCategories(actor.clinicId)]);
-  return { roles: pickableRoles(actor.role), specialties, categories };
+  const [specialties, positions, categories] = await Promise.all([activeSpecialties(actor.clinicId), activePositions(actor.clinicId), loadTreatmentCategories(actor.clinicId)]);
+  return { roles: pickableRoles(actor.role), specialties, positions, categories };
 }
 
 /**
@@ -47,7 +47,7 @@ export async function inviteUser(actor: AuthUser, input: InviteUserInput): Promi
     }
     const token = await createInviteToken(user.id, tx);
     await audit(
-      { action: AUDIT_ACTIONS.USER_INVITED, resourceType: "user", resourceId: user.id, actorId: actor.id, clinicId: actor.clinicId, metadata: { role: data.role, ...(data.role === "DENTIST" ? { designation: data.designation, primarySpecialty: data.primarySpecialty, serviceCount: data.serviceIds.length } : {}) } },
+      { action: AUDIT_ACTIONS.USER_INVITED, resourceType: "user", resourceId: user.id, actorId: actor.id, clinicId: actor.clinicId, metadata: { role: data.role, ...(data.role === "DENTIST" ? { designation: data.designation, primarySpecialty: data.primarySpecialty, position: data.position, serviceCount: data.serviceIds.length } : {}) } },
       tx,
     );
     return { user, token };

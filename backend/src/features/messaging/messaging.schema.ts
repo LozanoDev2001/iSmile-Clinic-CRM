@@ -87,6 +87,8 @@ export const savedRepliesSchema = z
   )
   .max(40, "Keep it to 40 saved replies");
 
+export const birthdayAutoSchema = z.boolean();
+
 export const greetingSchema = z.object({
   body: z.string().trim().min(5, "Write the greeting").max(MAX_BODY),
 });

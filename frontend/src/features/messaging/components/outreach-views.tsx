@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { selectClass } from "@/components/forms/styles";
+import { Switch } from "@/components/shared/switch";
+import { cn } from "@/lib/utils";
 import { formatLeadDay, formatLeadTime } from "@/features/leads/format";
 import { CHANNEL_LABELS, formatDate, labelOf } from "@/features/patients/format";
-import { saveGreetingAction, saveSavedRepliesAction, sendBroadcastAction, sendGreetingAction } from "@backend/features/messaging/messaging.controller";
+import { saveGreetingAction, saveSavedRepliesAction, sendBroadcastAction, sendGreetingAction, setBirthdayAutoAction } from "@backend/features/messaging/messaging.controller";
 import { TEMPLATE_TOKENS } from "@backend/features/messaging/messaging.templates";
 import type { AudiencePreview, BroadcastAudience, BroadcastSummary, Celebrant, GreetingSent, SavedReply } from "@backend/features/messaging/messaging.types";
 import { DELIVERY_LABELS } from "../messaging-state";
@@ -42,13 +44,26 @@ function useAction() {
 
 const whenLabel = (daysAway: number) => (daysAway === 0 ? "Today" : daysAway === 1 ? "Tomorrow" : `In ${daysAway} days`);
 
-export function BirthdaysView({ celebrants, sent, greeting, canSend }: { celebrants: Celebrant[]; sent: GreetingSent[]; greeting: string; canSend: boolean }) {
+export function BirthdaysView({ celebrants, sent, greeting, autoSend, canSend }: { celebrants: Celebrant[]; sent: GreetingSent[]; greeting: string; autoSend: boolean; canSend: boolean }) {
   const { pending, run } = useAction();
   const [text, setText] = useState(greeting);
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
       <section aria-label="Birthday celebrants" className={card}>
-        <h2 className="text-lg">Birthdays this week</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg">Birthdays this week</h2>
+          <span className="flex items-center gap-2 text-sm text-[#5E6B7E]">
+            <span id="birthday-auto-hint">Send automatically at 9:00 AM on their birthday</span>
+            <Switch
+              checked={autoSend}
+              label="Automatic birthday greetings"
+              aria-describedby="birthday-auto-hint"
+              disabled={pending}
+              onChange={canSend ? (on) => run(() => setBirthdayAutoAction(on)) : undefined}
+            />
+          </span>
+        </div>
+        <p className="text-xs text-[#5E6B7E]">Viber for patients who prefer it, SMS for everyone else with a mobile number.</p>
         <ul className="flex flex-col divide-y divide-[#EDF0F4]">
           {celebrants.map((c) => (
             <li key={c.patientId} className="flex flex-wrap items-center gap-3 py-2.5">
@@ -57,7 +72,7 @@ export function BirthdaysView({ celebrants, sent, greeting, canSend }: { celebra
                   {c.name}
                 </Link>
                 <span className="text-xs text-[#5E6B7E]">
-                  {whenLabel(c.daysAway)} · turns {c.turning} · {formatDate(c.dob)} · {c.channel ? labelOf(CHANNEL_LABELS, c.channel) : "no preferred app"}
+                  {whenLabel(c.daysAway)} · turns {c.turning} · {formatDate(c.dob)} · {c.channel ? labelOf(CHANNEL_LABELS, c.channel) : "no mobile number"}
                 </span>
               </span>
               {c.greeted ? (
@@ -65,10 +80,13 @@ export function BirthdaysView({ celebrants, sent, greeting, canSend }: { celebra
               ) : canSend ? (
                 <button
                   type="button"
-                  disabled={pending || !c.channel}
-                  title={c.channel ? undefined : "Set their preferred app in the patient file first"}
+                  disabled={pending || !c.channel || c.daysAway !== 0}
+                  title={!c.channel ? "Add their mobile number in the patient file first" : c.daysAway !== 0 ? "Greetings can be sent on their birthday" : undefined}
                   onClick={() => run(() => sendGreetingAction(c.patientId))}
-                  className="h-9 rounded-full border border-[#D5DCE5] bg-white px-3 text-sm disabled:opacity-50"
+                  className={cn(
+                    "h-9 rounded-full px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+                    c.daysAway === 0 ? "fill-orange font-medium text-[#0E2A47]" : "border border-[#D5DCE5] bg-white",
+                  )}
                 >
                   Send greeting
                 </button>

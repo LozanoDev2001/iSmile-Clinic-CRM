@@ -8,6 +8,7 @@ export const TEAM_PATH = "/settings/team";
 export const TEAM_VIEWS = [
   { key: "employees", label: "Employees" },
   { key: "specialties", label: "Clinical specialties" },
+  { key: "positions", label: "Clinical positions" },
   { key: "security", label: "Security policies" },
   { key: "logs", label: "Access logs" },
 ] as const;
@@ -32,7 +33,7 @@ export const STATUS_PILL: Record<MemberStatus, { tone: PillTone; label: string }
   DEACTIVATED: { tone: "muted", label: "Deactivated" },
 };
 
-export const memberSubtitle = (member: Pick<TeamMember, "role" | "jobTitle">) => [ROLE_LABELS[member.role], member.jobTitle].filter(Boolean).join(" · ");
+export const memberSubtitle = (member: Pick<TeamMember, "role" | "position" | "jobTitle">) => [ROLE_LABELS[member.role], member.position, member.jobTitle].filter(Boolean).join(" · ");
 
 export const firstNameOf = (name: string) => name.replace(/^Dr\.?\s*/i, "").split(" ")[0];
 

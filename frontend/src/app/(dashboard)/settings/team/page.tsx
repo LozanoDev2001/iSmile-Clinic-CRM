@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/shared/access-denied";
-import { Avatar } from "@/components/shared/avatar";
 import { Pill } from "@/components/shared/pill";
 import { ClinicalProfileCard } from "@/features/settings/components/clinical-profile-card";
 import { KeyedListCard } from "@/features/settings/components/keyed-list-card";
@@ -10,6 +9,7 @@ import { SignInRulesCard } from "@/features/settings/components/sign-in-rules-ca
 import { WorkingHoursCard } from "@/features/settings/components/working-hours-card";
 import { AccessLogView } from "@/features/settings/components/team/access-log-view";
 import { EmployeeDirectory } from "@/features/settings/components/team/employee-directory";
+import { MemberAvatar } from "@/features/settings/components/team/member-avatar";
 import { MemberOverview } from "@/features/settings/components/team/member-overview";
 import { MemberPermissions } from "@/features/settings/components/team/member-permissions";
 import { MemberSecurity } from "@/features/settings/components/team/member-security";
@@ -32,8 +32,8 @@ import { GuardedLink, TeamWorkspace } from "@/features/settings/components/team/
 import { cn } from "@/lib/utils";
 import { CLINICAL_PROVIDER_ROLES, pickableRoles } from "@backend/config/permissions";
 import { clinicHours } from "@backend/features/appointments/appointments.service";
-import { updateSpecialtiesAction } from "@backend/features/providers/providers.controller";
-import { getClinicalProfile, getSpecialties } from "@backend/features/providers/providers.service";
+import { updatePositionsAction, updateSpecialtiesAction } from "@backend/features/providers/providers.controller";
+import { getClinicalProfile, getPositions, getSpecialties } from "@backend/features/providers/providers.service";
 import { getSchedule } from "@backend/features/providers/schedule.service";
 import { getSignInRules } from "@backend/features/settings/settings.service";
 import { accessLogQuerySchema } from "@backend/features/users/user.schema";
@@ -64,6 +64,7 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
         {views.length > 1 ? <TabNav label="Team administration" items={views.map((v) => ({ ...v, href: viewHref(v.key) }))} active={view} /> : null}
         {view === "employees" ? <EmployeesView user={user} params={params} /> : null}
         {view === "specialties" ? <SpecialtiesView user={user} /> : null}
+        {view === "positions" ? <PositionsView user={user} /> : null}
         {view === "security" ? <SignInRulesCard rules={await getSignInRules(user)} canEdit={can(user, "settings.update")} /> : null}
         {view === "logs" ? <LogsView user={user} params={params} /> : null}
       </TeamWorkspace>
@@ -81,6 +82,20 @@ async function SpecialtiesView({ user }: { user: AuthUser }) {
       entries={await getSpecialties(user)}
       canEdit={can(user, "settings.update")}
       save={updateSpecialtiesAction}
+    />
+  );
+}
+
+async function PositionsView({ user }: { user: AuthUser }) {
+  return (
+    <KeyedListCard
+      title="Clinical positions"
+      description="Roles a dentist holds at the clinic, such as Head Dentist or Consultant. The website lists dentists in this order. Switched-off entries stay on profiles that already use them."
+      noun="position"
+      nounPlural="positions"
+      entries={await getPositions(user)}
+      canEdit={can(user, "settings.update")}
+      save={updatePositionsAction}
     />
   );
 }
@@ -176,7 +191,7 @@ function EmployeeHeader({ member }: { member: TeamMember }) {
   const warning = providerWarning(member);
   return (
     <div className="flex flex-wrap items-start gap-3">
-      <Avatar name={member.name} letters={2} className="size-12 text-base" />
+      <MemberAvatar member={member} className="size-14 text-base" />
       <div className="flex min-w-0 flex-1 flex-col">
         <h2 className="text-xl leading-tight [overflow-wrap:anywhere]">{member.name}</h2>
         <span className="text-[13px] text-[#46566B]">{memberSubtitle(member)}</span>

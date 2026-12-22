@@ -9,10 +9,10 @@ import { assertClinicAccess, assertPermission, can, type AuthUser } from "@backe
 import { Errors } from "@backend/lib/errors/app-error";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
 import { mergeKeyedList } from "@backend/lib/keyed-list";
-import { specialtiesFrom } from "./specialties";
+import { positionsFrom, specialtiesFrom } from "./specialties";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import type { Prisma } from "@backend/generated/prisma/client";
-import { saveClinicalProfileSchema, specialtiesSchema } from "./providers.schema";
+import { positionsSchema, saveClinicalProfileSchema, specialtiesSchema } from "./providers.schema";
 import { providersRepository } from "./providers.repository";
 import {
   type AffectedAppointment,
@@ -27,46 +27,51 @@ import {
 
 type Upcoming = Awaited<ReturnType<typeof providersRepository.upcomingAppointments>>[number];
 
-// ─── Specialty list ─────────────────────────────────────────────────────────
+// ─── Specialty and position lists ───────────────────────────────────────────
 
-export { specialtiesFrom } from "./specialties";
+export { positionsFrom, specialtiesFrom } from "./specialties";
 
-async function loadSpecialties(clinicId: string, tx: TransactionClient = prisma): Promise<Specialty[]> {
+type ClinicalList = "specialties" | "positions";
+
+const CLINICAL_LISTS = {
+  specialties: { read: specialtiesFrom, schema: specialtiesSchema, action: AUDIT_ACTIONS.CLINICAL_SPECIALTIES_UPDATED },
+  positions: { read: positionsFrom, schema: positionsSchema, action: AUDIT_ACTIONS.CLINICAL_POSITIONS_UPDATED },
+} as const;
+
+async function loadList(clinicId: string, list: ClinicalList, tx: TransactionClient = prisma): Promise<Specialty[]> {
   const clinic = await settingsRepository.findClinicSettings(clinicId, tx);
   if (!clinic) throw Errors.notFound("clinic");
-  return specialtiesFrom(clinic.settings);
+  return CLINICAL_LISTS[list].read(clinic.settings);
 }
 
-export async function getSpecialties(actor: AuthUser): Promise<Specialty[]> {
+const loadSpecialties = (clinicId: string, tx?: TransactionClient) => loadList(clinicId, "specialties", tx);
+const loadPositions = (clinicId: string, tx?: TransactionClient) => loadList(clinicId, "positions", tx);
+
+async function getList(actor: AuthUser, list: ClinicalList): Promise<Specialty[]> {
   assertPermission(actor, "settings.read");
-  return loadSpecialties(actor.clinicId);
+  return loadList(actor.clinicId, list);
 }
 
-/** Saves the list; existing entries keep their key and can be renamed or switched off, never removed, because profiles refer to them. */
-export async function updateSpecialties(actor: AuthUser, input: unknown): Promise<Specialty[]> {
+/** Saves a list; existing entries keep their key and can be renamed or switched off, never removed, because profiles refer to them. */
+async function updateList(actor: AuthUser, list: ClinicalList, input: unknown): Promise<Specialty[]> {
   assertPermission(actor, "settings.update");
-  const entries = specialtiesSchema.parse(input);
+  const { read, schema, action } = CLINICAL_LISTS[list];
+  const entries = schema.parse(input);
   return prisma.$transaction(async (tx) => {
     const clinic = await settingsRepository.findClinicSettings(actor.clinicId, tx);
     if (!clinic) throw Errors.notFound("clinic");
-    const before = specialtiesFrom(clinic.settings);
-    const next = mergeKeyedList(before, entries, "specialties");
-    await settingsRepository.setSettingsField(actor.clinicId, clinic.settings, "clinical", "specialties", next as unknown as Prisma.InputJsonValue, tx);
-    await audit(
-      {
-        action: AUDIT_ACTIONS.CLINICAL_SPECIALTIES_UPDATED,
-        resourceType: "clinic",
-        resourceId: actor.clinicId,
-        actorId: actor.id,
-        clinicId: actor.clinicId,
-        before: { specialties: before },
-        metadata: { specialties: next },
-      },
-      tx,
-    );
+    const before = read(clinic.settings);
+    const next = mergeKeyedList(before, entries, list);
+    await settingsRepository.setSettingsField(actor.clinicId, clinic.settings, "clinical", list, next as unknown as Prisma.InputJsonValue, tx);
+    await audit({ action, resourceType: "clinic", resourceId: actor.clinicId, actorId: actor.id, clinicId: actor.clinicId, before: { [list]: before }, metadata: { [list]: next } }, tx);
     return next;
   });
 }
+
+export const getSpecialties = (actor: AuthUser) => getList(actor, "specialties");
+export const updateSpecialties = (actor: AuthUser, input: unknown) => updateList(actor, "specialties", input);
+export const getPositions = (actor: AuthUser) => getList(actor, "positions");
+export const updatePositions = (actor: AuthUser, input: unknown) => updateList(actor, "positions", input);
 
 // ─── Clinical profiles ──────────────────────────────────────────────────────
 
@@ -92,9 +97,10 @@ export async function getClinicalProfile(actor: AuthUser, userId: string): Promi
   // Everyone may see their own clinical setup; other people's needs users.read.
   if (userId !== actor.id) assertPermission(actor, "users.read");
   const member = await loadMember(actor, userId);
-  const [profile, specialties, categories] = await Promise.all([
+  const [profile, specialties, positions, categories] = await Promise.all([
     providersRepository.findProfile(member.id),
     loadSpecialties(actor.clinicId),
+    loadPositions(actor.clinicId),
     loadTreatmentCategories(actor.clinicId),
   ]);
   const eligible = isProviderRole(member.role);
@@ -105,6 +111,7 @@ export async function getClinicalProfile(actor: AuthUser, userId: string): Promi
     editable: eligible && canEditProfile(actor, member),
     profile,
     specialties,
+    positions,
     categories,
     selectedServices: await catalogRepository.assignableByIds(actor.clinicId, profile?.serviceIds ?? []),
     legacyAreas: (profile?.practiceAreas ?? []).map((key) => ({ key, label: labels.get(key) ?? key.replace(/_/g, " ") })),
@@ -124,6 +131,9 @@ function normalise(input: ClinicalProfile): ClinicalProfile {
     bookable: input.bookable,
     designation: input.designation,
     qualifications: input.qualifications,
+    position: input.position,
+    credentials: input.credentials,
+    affiliations: input.affiliations,
     primarySpecialty: input.designation === "specialist" ? input.primarySpecialty : null,
     practiceAreas: input.practiceAreas,
     serviceIds: [...new Set(input.serviceIds)],
@@ -135,6 +145,12 @@ async function assertValidProfile(clinicId: string, profile: ClinicalProfile, be
   if (profile.primarySpecialty) {
     const entry = (await loadSpecialties(clinicId, tx)).find((x) => x.key === profile.primarySpecialty);
     if (!entry || (!entry.active && before?.primarySpecialty !== entry.key)) throw Errors.validation({ primarySpecialty: ["Choose a recognised specialty from the clinic's list"] });
+  }
+
+  // Same rule for positions: a switched-off one stays where it was already set.
+  if (profile.position) {
+    const entry = (await loadPositions(clinicId, tx)).find((x) => x.key === profile.position);
+    if (!entry || (!entry.active && before?.position !== entry.key)) throw Errors.validation({ position: ["Choose a position from the clinic's list"] });
   }
 
   if (!profile.serviceIds.length) return;
@@ -156,7 +172,7 @@ export function profileImpact(before: ClinicalProfile | null, after: ClinicalPro
   return upcoming.filter((a) => a.services.some((s) => removed.includes(s.service.id))).map((a) => toAffected(a, "service_removed", showPatients));
 }
 
-const canonical = (p: ClinicalProfile) => JSON.stringify([p.bookable, p.designation, p.qualifications, p.primarySpecialty, [...p.practiceAreas].sort(), [...p.serviceIds].sort()]);
+const canonical = (p: ClinicalProfile) => JSON.stringify([p.bookable, p.designation, p.qualifications, p.position, p.credentials, p.affiliations, p.primarySpecialty, [...p.practiceAreas].sort(), [...p.serviceIds].sort()]);
 
 const impactMessage = (count: number) =>
   `${count} upcoming appointment${count === 1 ? " is" : "s are"} affected. ${count === 1 ? "It stays" : "They stay"} on the calendar; confirm to save.`;
@@ -216,15 +232,30 @@ export async function activeSpecialties(clinicId: string): Promise<Specialty[]> 
   return (await loadSpecialties(clinicId)).filter((s) => s.active);
 }
 
-/** Gives a newly invited dentist the chosen designation, specialty and services; only switched-on specialties and active dental services pass. */
+/** The clinic's switched-on positions, for choosing on an invite. */
+export async function activePositions(clinicId: string): Promise<Specialty[]> {
+  return (await loadPositions(clinicId)).filter((p) => p.active);
+}
+
+/** Gives a newly invited dentist the chosen designation, specialty, position, credentials and services; only switched-on list entries and active dental services pass. */
 export async function setInvitedClinicalProfile(
   clinicId: string,
   userId: string,
-  input: { designation: Designation | null; primarySpecialty: string | null; serviceIds: string[] },
+  input: { designation: Designation | null; primarySpecialty: string | null; position: string | null; credentials: string | null; serviceIds: string[] },
   tx: TransactionClient,
 ) {
-  const profile = normalise({ bookable: true, designation: input.designation, qualifications: null, primarySpecialty: input.primarySpecialty, practiceAreas: [], serviceIds: input.serviceIds });
-  if (!profile.designation && !profile.serviceIds.length) return;
+  const profile = normalise({
+    bookable: true,
+    designation: input.designation,
+    qualifications: null,
+    position: input.position,
+    credentials: input.credentials,
+    affiliations: null,
+    primarySpecialty: input.primarySpecialty,
+    practiceAreas: [],
+    serviceIds: input.serviceIds,
+  });
+  if (!profile.designation && !profile.position && !profile.credentials && !profile.serviceIds.length) return;
   await assertValidProfile(clinicId, profile, null, tx);
   await providersRepository.saveProfile(clinicId, userId, profile, tx);
 }

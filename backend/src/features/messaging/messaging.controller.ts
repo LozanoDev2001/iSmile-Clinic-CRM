@@ -15,6 +15,7 @@ import {
   saveSavedReplies,
   sendBroadcast,
   sendGreeting,
+  setBirthdayAuto,
   setConversationStatus,
 } from "./messaging.service";
 import type {
@@ -142,6 +143,14 @@ export async function sendGreetingAction(
     revalidate();
     return result;
   }, "Greeting sent.");
+}
+
+export async function setBirthdayAutoAction(enabled: boolean): Promise<ActionResult<boolean>> {
+  return runAction(async () => {
+    const saved = await setBirthdayAuto(await requireAuth(), enabled);
+    revalidate();
+    return saved;
+  }, enabled ? "Automatic birthday greetings on." : "Automatic birthday greetings off.");
 }
 
 export async function sendBroadcastAction(

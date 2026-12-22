@@ -70,7 +70,7 @@ describe.skipIf(!enabled)("services and prices against the database", async () =
       data: { clinicId, email: "dr@ismile.test", fullName: "Dr. Override", status: "active", userRoles: { create: { roleId: roleIds.get("DENTIST")! } } },
     });
     const [kept, dropped] = await prisma.service.findMany({ where: { clinicId, code: { in: ["RCT", "PROPH"] } }, orderBy: { code: "asc" }, select: { id: true } });
-    const profile = { bookable: true, designation: "general" as const, qualifications: null, primarySpecialty: null, practiceAreas: [] };
+    const profile = { bookable: true, designation: "general" as const, qualifications: null, position: null, credentials: null, affiliations: null, primarySpecialty: null, practiceAreas: [] };
     await prisma.$transaction((tx) => providersRepository.saveProfile(clinicId, dentist.id, { ...profile, serviceIds: [kept.id, dropped.id] }, tx));
     await prisma.dentistService.update({ where: { userId_serviceId: { userId: dentist.id, serviceId: kept.id } }, data: { priceOverride: 1500, durationOverride: 45 } });
 

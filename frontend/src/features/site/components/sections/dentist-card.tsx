@@ -28,7 +28,7 @@ export function DentistPortrait({ dentist, sizes }: { dentist: PublicDentist; si
   );
 }
 
-export const dentistRole = (d: PublicDentist) => d.specialty ?? d.designation ?? "Dentist";
+export const dentistRole = (d: PublicDentist) => [d.position, d.specialty].filter(Boolean).join(" · ") || d.designation || "Dentist";
 
 export function DentistCard({ dentist }: { dentist: PublicDentist }) {
   const areas = dentist.treatmentAreas.slice(0, MAX_AREA_CHIPS);
@@ -43,6 +43,7 @@ export function DentistCard({ dentist }: { dentist: PublicDentist }) {
             {dentist.name}
           </Link>
         </h3>
+        {dentist.credentials && <p className="mt-1 text-sm text-subtle">{dentist.credentials}</p>}
         {areas.length > 0 && (
           <ul aria-label="Treatment areas" className="mt-3 flex flex-wrap gap-1.5">
             {areas.map((a) => (

@@ -2,6 +2,7 @@ import "server-only";
 import { BILLING_ENABLED } from "@backend/config/features";
 import {
   CLINIC_TIME_ZONE,
+  addDays,
   ageFrom,
   clinicInstant,
   clinicToday,
@@ -19,7 +20,9 @@ import {
   type AuthUser,
 } from "@backend/lib/authorization";
 import { Errors } from "@backend/lib/errors/app-error";
+import { isUniqueViolation } from "@backend/lib/errors/prisma-error-handler";
 import { AUDIT_ACTIONS, audit } from "@backend/lib/logging/audit";
+import { logger } from "@backend/lib/logging/logger";
 import { prisma, type TransactionClient } from "@backend/lib/prisma";
 import { deliver, type DeliveryResult } from "./messaging.delivery";
 import {
@@ -32,6 +35,7 @@ import {
   assignSchema,
   broadcastSchema,
   conversationIdSchema,
+  birthdayAutoSchema,
   greetingSchema,
   inboxQuerySchema,
   incomingMessageSchema,
@@ -66,6 +70,8 @@ const KID_MAX_AGE = 12;
 const SENIOR_AGE = 60;
 const RECALL_MONTHS = 6;
 const GREETING_WINDOW_DAYS = 7;
+/** Automatic birthday greetings go out from this time on the birthday (clinic time), 9:00 AM. */
+const GREETING_SEND_FROM_MINUTES = 9 * 60;
 /** Lead platforms named after the chat apps a new conversation arrives on. */
 const CHANNEL_SOURCE: Record<string, string> = {
   messenger: "Messenger",
@@ -97,6 +103,8 @@ export function externalRefFor(
 interface MessagingSettings {
   savedReplies?: SavedReply[];
   birthdayGreeting?: string;
+  /** Send birthday greetings automatically; on unless the clinic switches it off. */
+  birthdayAuto?: boolean;
 }
 
 async function clinicSettings(
@@ -153,7 +161,7 @@ async function conversationFor(
 async function sendOut(
   conversationId: string,
   body: string,
-  senderUserId: string,
+  senderUserId: string | null,
   kind: string,
   tx: TransactionClient,
   broadcastId: string | null = null,
@@ -569,7 +577,57 @@ export async function saveGreeting(
 const startOfYear = () => clinicInstant(`${clinicToday().slice(0, 4)}-01-01`);
 const dobString = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
-/** Patients with a birthday from today through the next week, and whether they were greeted this year. */
+/** Birthday greetings go by Viber to patients who prefer it and by SMS to everyone else with a mobile number. */
+export function greetingChannel(contact: { preferredChannel: string | null; phone: string | null }): "viber" | "sms" | null {
+  if (!externalRefFor("sms", contact.phone, null)) return null;
+  return contact.preferredChannel === "viber" ? "viber" : "sms";
+}
+
+/** Greetings sent since a week before today: enough to tell who was greeted for a birthday up to a week away. */
+const recentGreetings = (clinicId: string, today: string) =>
+  messagingRepository.greetingsSince(clinicId, clinicInstant(addDays(today, -GREETING_WINDOW_DAYS)));
+
+/** Whether a greeting went out in the week before this birthday, including any sent before once-only keys existed. */
+const greetedFor = (greetings: { sentAt: Date; conversation: { contactId: string } }[], contactId: string, birthday: string) =>
+  greetings.some((g) => g.conversation.contactId === contactId && g.sentAt >= clinicInstant(addDays(birthday, -GREETING_WINDOW_DAYS)));
+
+/** One greeting per patient per birthday: the key names the year of the birthday, not of the send. */
+const greetingKey = (patientId: string, birthday: string) => `birthday:${patientId}:${birthday.slice(0, 4)}`;
+
+interface GreetingTarget {
+  patientId: string;
+  contact: { id: string; fullName: string; phone: string | null; preferredChannel: string | null };
+}
+
+/** Sends one birthday greeting (senderUserId null = automatic); the once-only job is claimed first, so null means already claimed. */
+async function greet(clinicId: string, target: GreetingTarget, birthday: string, senderUserId: string | null): Promise<{ conversationId: string } | null> {
+  const channel = greetingChannel(target.contact);
+  if (!channel) return null;
+  let job: { id: string };
+  try {
+    job = await messagingRepository.claimJob(target.patientId, greetingKey(target.patientId, birthday));
+  } catch (error) {
+    if (isUniqueViolation(error)) return null;
+    throw error;
+  }
+  const { messaging, profile } = await clinicSettings(clinicId);
+  const body = fillTemplate(messaging.birthdayGreeting ?? DEFAULT_GREETING, {
+    first_name: firstName(target.contact.fullName),
+    clinic_name: profile.name,
+    clinic_phone: profile.phone,
+    clinic_address: profile.address,
+  });
+  // Sent before the transaction, so a slow platform never holds database locks.
+  const delivery = await deliver({ channel, to: externalRefFor(channel, target.contact.phone, null), body });
+  return prisma.$transaction(async (tx) => {
+    const conversation = await conversationFor(clinicId, { id: target.contact.id, phone: target.contact.phone, email: null }, channel, tx);
+    await sendOut(conversation.id, body, senderUserId, "birthday", tx, null, delivery);
+    await messagingRepository.finishJob(job.id, delivery.status === "failed" ? "failed" : "done", tx);
+    return { conversationId: conversation.id };
+  });
+}
+
+/** Patients with a birthday from today through the next week, and whether they were greeted for it. */
 export async function getCelebrants(user: AuthUser): Promise<Celebrant[]> {
   assertPermission(user, "messaging.read");
   const today = clinicToday();
@@ -579,29 +637,28 @@ export async function getCelebrants(user: AuthUser): Promise<Celebrant[]> {
       month,
       (month % 12) + 1,
     ]),
-    messagingRepository.greetingsSince(user.clinicId, startOfYear()),
+    recentGreetings(user.clinicId, today),
   ]);
-  const greeted = new Set(greetings.map((g) => g.conversation.contactId));
-  return patients
-    .flatMap((p) => {
-      const dob = dobString(p.dob);
-      const daysAway = daysToBirthday(dob, today);
-      if (!dob || daysAway === null || daysAway >= GREETING_WINDOW_DAYS)
-        return [];
-      return [
-        {
-          patientId: p.id,
-          contactId: p.contact.id,
-          name: p.contact.fullName,
-          patientNo: p.patientNo,
-          dob,
-          turning: (ageFrom(dob, today) ?? 0) + (daysAway === 0 ? 0 : 1),
-          daysAway,
-          channel: p.contact.preferredChannel,
-          greeted: greeted.has(p.contact.id),
-        },
-      ];
-    })
+  const upcoming = patients.flatMap((p) => {
+    const dob = dobString(p.dob);
+    const daysAway = daysToBirthday(dob, today);
+    if (!dob || daysAway === null || daysAway >= GREETING_WINDOW_DAYS) return [];
+    const birthday = addDays(today, daysAway);
+    return [{ p, dob, daysAway, birthday, key: greetingKey(p.id, birthday) }];
+  });
+  const claimed = await messagingRepository.claimedKeys(upcoming.map((u) => u.key));
+  return upcoming
+    .map(({ p, dob, daysAway, birthday, key }) => ({
+      patientId: p.id,
+      contactId: p.contact.id,
+      name: p.contact.fullName,
+      patientNo: p.patientNo,
+      dob,
+      turning: (ageFrom(dob, today) ?? 0) + (daysAway === 0 ? 0 : 1),
+      daysAway,
+      channel: greetingChannel(p.contact),
+      greeted: claimed.has(key) || greetedFor(greetings, p.contact.id, birthday),
+    }))
     .sort((a, b) => a.daysAway - b.daysAway);
 }
 
@@ -622,6 +679,7 @@ export async function getGreetingsSent(
   }));
 }
 
+/** Staff greet a patient on their birthday; it then won't go out again automatically. */
 export async function sendGreeting(
   user: AuthUser,
   rawPatientId: unknown,
@@ -632,35 +690,59 @@ export async function sendGreeting(
     (c) => c.patientId === patientId,
   );
   if (!celebrant) throw Errors.notFound("birthday");
+  if (celebrant.daysAway !== 0)
+    throw Errors.validation({ patientId: ["Greetings can be sent on the patient's birthday."] }, "Greetings can be sent on the patient's birthday.");
   if (celebrant.greeted)
     throw Errors.conflict(`${celebrant.name} was already greeted this year.`);
   if (!celebrant.channel)
     throw Errors.validation(
-      { channel: ["Set the patient's preferred app first."] },
-      "Set the patient's preferred app first.",
+      { channel: ["Add the patient's mobile number first."] },
+      "Add the patient's mobile number first.",
     );
-  const channel = celebrant.channel;
-  return prisma.$transaction(async (tx) => {
-    const { messaging, profile } = await clinicSettings(user.clinicId, tx);
-    const contact = await messagingRepository.contactAddress(
-      celebrant.contactId,
-      tx,
-    );
-    const conversation = await conversationFor(
-      user.clinicId,
-      contact,
-      channel,
-      tx,
-    );
-    const body = fillTemplate(messaging.birthdayGreeting ?? DEFAULT_GREETING, {
-      first_name: firstName(celebrant.name),
-      clinic_name: profile.name,
-      clinic_phone: profile.phone,
-      clinic_address: profile.address,
-    });
-    await sendOut(conversation.id, body, user.id, "birthday", tx);
-    return { conversationId: conversation.id };
-  });
+  const patient = await messagingRepository.patientContact(recordScope(user), patientId);
+  if (!patient) throw Errors.notFound("patient");
+  const sent = await greet(user.clinicId, { patientId, contact: patient.contact }, addDays(clinicToday(), celebrant.daysAway), user.id);
+  if (!sent) throw Errors.conflict(`${celebrant.name} was already greeted this year.`);
+  return sent;
+}
+
+export async function isBirthdayAutoOn(user: AuthUser): Promise<boolean> {
+  assertPermission(user, "messaging.read");
+  return (await clinicSettings(user.clinicId)).messaging.birthdayAuto !== false;
+}
+
+export async function setBirthdayAuto(user: AuthUser, input: unknown): Promise<boolean> {
+  assertPermission(user, "messaging.send");
+  const enabled = birthdayAutoSchema.parse(input);
+  await prisma.$transaction((tx) => saveMessagingSettings(user.clinicId, { birthdayAuto: enabled }, tx));
+  return enabled;
+}
+
+/** Automatic greetings from 9:00 AM clinic time for today's birthdays; runs every minute, once-only keys make repeats harmless. */
+export async function runBirthdayGreetings(now = new Date()): Promise<number> {
+  const today = clinicToday(now);
+  if (now < clinicInstant(today, GREETING_SEND_FROM_MINUTES)) return 0;
+  const [year, month, day] = today.split("-").map(Number);
+  const leapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const withLeapDay = month === 2 && day === 28 && !leapYear;
+  let sent = 0;
+  for (const clinic of await messagingRepository.clinics()) {
+    const messaging = ((clinic.settings ?? {}) as { messaging?: MessagingSettings }).messaging ?? {};
+    if (messaging.birthdayAuto === false) continue;
+    const patients = await messagingRepository.patientsBornOn(clinic.id, month, day, withLeapDay);
+    if (!patients.length) continue;
+    const [claimed, greetings] = await Promise.all([messagingRepository.claimedKeys(patients.map((p) => greetingKey(p.id, today))), recentGreetings(clinic.id, today)]);
+    for (const p of patients) {
+      if (claimed.has(greetingKey(p.id, today)) || greetedFor(greetings, p.contact.id, today)) continue;
+      try {
+        if (await greet(clinic.id, { patientId: p.id, contact: p.contact }, today, null)) sent++;
+      } catch (error) {
+        // One patient's failure must not stop the rest; their key is claimed, so it is not retried every minute.
+        logger.error("messaging.birthday_greeting_failed", { patientId: p.id, error });
+      }
+    }
+  }
+  return sent;
 }
 
 type Candidate = Awaited<

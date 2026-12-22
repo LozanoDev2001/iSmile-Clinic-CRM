@@ -31,6 +31,7 @@ export const AUDIT_ACTIONS = {
   SIGN_IN_RULES_UPDATED: "clinic.sign_in_rules.updated",
   CLINIC_PROFILE_UPDATED: "clinic.profile.updated",
   CLINICAL_SPECIALTIES_UPDATED: "clinic.specialties.updated",
+  CLINICAL_POSITIONS_UPDATED: "clinic.positions.updated",
   TREATMENT_CATEGORIES_UPDATED: "clinic.treatment_categories.updated",
   PROVIDER_PROFILE_UPDATED: "provider.profile.updated",
   PROVIDER_SCHEDULE_UPDATED: "provider.schedule.updated",

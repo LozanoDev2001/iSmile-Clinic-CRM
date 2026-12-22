@@ -6,7 +6,7 @@ import { Pill } from "@/components/shared/pill";
 import { CLINIC_TIME_ZONE } from "@/config/clinic";
 import { cn } from "@/lib/utils";
 import { previewClinicalProfileImpactAction, saveClinicalProfileAction } from "@backend/features/providers/providers.controller";
-import { DESIGNATIONS, DESIGNATION_LABELS, MAX_QUALIFICATIONS, type AssignableService, type Designation } from "@backend/features/providers/providers.types";
+import { DESIGNATIONS, DESIGNATION_LABELS, MAX_AFFILIATIONS, MAX_CREDENTIALS, MAX_QUALIFICATIONS, type AssignableService, type Designation } from "@backend/features/providers/providers.types";
 import type { AffectedAppointment, ClinicalProfile, ClinicalProfileView } from "@backend/features/providers/providers.types";
 import { treatmentAreaKeys } from "@backend/features/providers/treatment-areas";
 import { AssignedServicesSummary, ServiceAssignmentDialog, TreatmentAreaChips } from "./service-assignment";
@@ -18,9 +18,10 @@ import { callAction } from "@/lib/call-action";
 
 type Draft = Omit<ClinicalProfile, "practiceAreas">;
 
-const EMPTY: Draft = { bookable: false, designation: null, qualifications: null, primarySpecialty: null, serviceIds: [] };
+const EMPTY: Draft = { bookable: false, designation: null, qualifications: null, position: null, credentials: null, affiliations: null, primarySpecialty: null, serviceIds: [] };
+const trimmed = (text: string | null) => text?.trim() || null;
 const canonical = (p: Draft, clearLegacy: boolean) =>
-  JSON.stringify([p.bookable, p.designation, p.qualifications?.trim() || null, p.designation === "specialist" ? p.primarySpecialty : null, [...p.serviceIds].sort(), clearLegacy]);
+  JSON.stringify([p.bookable, p.designation, trimmed(p.qualifications), p.position, trimmed(p.credentials), trimmed(p.affiliations), p.designation === "specialist" ? p.primarySpecialty : null, [...p.serviceIds].sort(), clearLegacy]);
 
 const whenFormat = new Intl.DateTimeFormat("en-PH", { timeZone: CLINIC_TIME_ZONE, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -45,6 +46,7 @@ export function ClinicalProfileCard({ view }: { view: ClinicalProfileView }) {
 
   // A switched-off specialty stays listed only where this profile already uses it.
   const usable = view.specialties.filter((s) => s.active || s.key === view.profile?.primarySpecialty);
+  const usablePositions = view.positions.filter((p) => p.active || p.key === view.profile?.position);
   const derived = new Set(treatmentAreaKeys(services, view.categories.map((c) => c.key)));
   const unmatched = view.legacyAreas.filter((a) => !derived.has(a.key));
 
@@ -100,6 +102,30 @@ export function ClinicalProfileCard({ view }: { view: ClinicalProfileView }) {
 
       <div className="grid gap-4 md:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={label}>Position at the clinic</span>
+          <select value={profile.position ?? ""} disabled={disabled} onChange={(e) => set({ position: e.target.value || null })} className={field}>
+            <option value="">No position</option>
+            {usablePositions.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-[#5E6B7E]">Managed under Clinical positions.</span>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={label}>Credentials</span>
+          <input
+            value={profile.credentials ?? ""}
+            disabled={disabled}
+            maxLength={MAX_CREDENTIALS}
+            placeholder="e.g. DMD, FPPDSI"
+            onChange={(e) => set({ credentials: e.target.value || null })}
+            className={field}
+          />
+          <span className="text-xs text-[#5E6B7E]">Shown after the name on the website.</span>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1.5">
           <span className={label}>Professional designation</span>
           <select
             value={profile.designation ?? ""}
@@ -134,14 +160,26 @@ export function ClinicalProfileCard({ view }: { view: ClinicalProfileView }) {
           </label>
         ) : null}
         <label className="flex min-w-0 flex-col gap-1.5 md:col-span-2">
-          <span className={label}>Additional qualifications and training</span>
+          <span className={label}>Education and training</span>
           <textarea
             value={profile.qualifications ?? ""}
             disabled={disabled}
             maxLength={MAX_QUALIFICATIONS}
-            rows={2}
-            placeholder="e.g. Fellowship in implant dentistry, 2022"
+            rows={3}
+            placeholder={"One per line, e.g.\nDoctor of Dental Medicine, Centro Escolar University, 1998"}
             onChange={(e) => set({ qualifications: e.target.value || null })}
+            className={cn(field, "h-auto rounded-2xl py-2")}
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1.5 md:col-span-2">
+          <span className={label}>Memberships and awards</span>
+          <textarea
+            value={profile.affiliations ?? ""}
+            disabled={disabled}
+            maxLength={MAX_AFFILIATIONS}
+            rows={3}
+            placeholder={"One per line, e.g.\nMember, Philippine Dental Association"}
+            onChange={(e) => set({ affiliations: e.target.value || null })}
             className={cn(field, "h-auto rounded-2xl py-2")}
           />
         </label>

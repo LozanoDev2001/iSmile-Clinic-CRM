@@ -5,7 +5,9 @@ import { Avatar } from "@/components/shared/avatar";
 import { cn } from "@/lib/utils";
 import { formatShortDate } from "@/features/appointments/calendar-state";
 import type { DentistDetail, DentistsBoard as Board } from "@backend/features/dentists/dentists.types";
+import type { InviteOptions } from "@backend/features/users/users.types";
 import { DentistDirectory } from "./dentist-directory";
+import { InviteDentistButton } from "./invite-dentist-button";
 import { OverviewPanel, PatientsPanel, ProfilePanel, SchedulePanel, ServicesPanel, type PanelProps } from "./dentist-panels";
 import {
   DENTIST_TABS,
@@ -134,17 +136,20 @@ function DentistWorkspace({ dentist: d, location, canBook }: { dentist: DentistD
   );
 }
 
-export function DentistsBoard({ board, tab, canBook }: { board: Board; tab: DentistTab; canBook: boolean }) {
+export function DentistsBoard({ board, tab, canBook, inviteOptions }: { board: Board; tab: DentistTab; canBook: boolean; inviteOptions: InviteOptions | null }) {
   const location: BoardLocation = { dentist: board.selected?.id, date: board.date, tab };
   return (
     <div className="flex flex-col gap-8 text-[#17334E]">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.01em]">Dentists</h1>
-        <p className="text-[15px] text-[#64748B]">Manage your dental team, appointments, services and patients.</p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.01em]">Dentists</h1>
+          <p className="text-[15px] text-[#64748B]">Manage your dental team, appointments, services and patients.</p>
+        </div>
+        {inviteOptions ? <InviteDentistButton options={inviteOptions} /> : null}
       </header>
 
       {board.selected ? (
-        <div className="grid gap-6 lg:grid-cols-[272px_minmax(0,1fr)] lg:items-start 2xl:grid-cols-[312px_minmax(0,1fr)]">
+        <div className="grid gap-6 lg:grid-cols-[224px_minmax(0,1fr)] lg:items-start 2xl:grid-cols-[248px_minmax(0,1fr)]">
           <DentistDirectory dentists={board.dentists} location={location} />
           <DentistWorkspace dentist={board.selected} location={location} canBook={canBook} />
         </div>

@@ -20,6 +20,8 @@ export interface InviteOptions {
   roles: Role[];
   /** Switched-on specialties a new dentist can be given. */
   specialties: Specialty[];
+  /** Switched-on clinic positions (Head Dentist, Consultant…) a new dentist can be given. */
+  positions: Specialty[];
   /** Service categories, in the clinic's order, for naming a new dentist's treatment areas. */
   categories: Specialty[];
 }
@@ -37,6 +39,10 @@ export interface TeamMember {
   email: string;
   role: Role;
   jobTitle: string | null;
+  /** Label from the clinic position list, for providers that have one. */
+  position: string | null;
+  /** Versioned photo URL, or null when no photo was uploaded. */
+  photoUrl: string | null;
   staffCode: string | null;
   status: MemberStatus;
   locked: boolean;
